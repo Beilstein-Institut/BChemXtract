@@ -45,6 +45,8 @@ public class CDChemicalProperty implements Serializable {
   /**
    * Returns the property type codes. ChemDraw stores one code per value shown in the property box,
    * so a box showing formula and exact mass has two codes.
+   *
+   * @return the type codes, unmodifiable and possibly empty
    */
   public List<Integer> getTypes() {
     return Collections.unmodifiableList(types);
@@ -54,12 +56,20 @@ public class CDChemicalProperty implements Serializable {
     this.types = types == null ? new ArrayList<>() : new ArrayList<>(types);
   }
 
-  /** Returns the first type code, or 0 if there is none. */
+  /**
+   * Returns the first type code.
+   *
+   * @return the first type code, or 0 if there is none
+   */
   public long getType() {
     return types.isEmpty() ? 0 : types.get(0);
   }
 
-  /** Replaces the type codes with this single code. */
+  /**
+   * Replaces the type codes with this single code.
+   *
+   * @param type the type code
+   */
   public void setType(long type) {
     setTypes(List.of((int) type));
   }

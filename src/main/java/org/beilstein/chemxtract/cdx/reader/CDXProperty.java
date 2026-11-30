@@ -176,7 +176,12 @@ public class CDXProperty {
     return CDXUtils.readInt32(data, 0);
   }
 
-  /** Reads a list of INT32 values with no count prefix; the length must be a multiple of 4. */
+  /**
+   * Reads a list of INT32 values with no count prefix; the length must be a multiple of 4.
+   *
+   * @return the values in file order
+   * @throws IOException if the property length is zero or not a multiple of 4
+   */
   public List<Integer> getDataAsInt32List() throws IOException {
     if (length == 0 || length % 4 != 0) {
       throw new IOException("Property size unexpected:" + length + " at " + getPositionAsString());
