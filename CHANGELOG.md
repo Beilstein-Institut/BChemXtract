@@ -2,6 +2,14 @@
 
 > **Note:** All commits to this repository should follow the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) specification (e.g. `feat:`, `fix:`, `build:`, `chore:`). This keeps the changelog accurate and enables automated tooling.
 
+## [1.4.5](https://github.com/Beilstein-Institut/BChemXtract/compare/v1.4.4...v1.4.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* keep atom and crossing-bond order independent of identity hashes ([f256ed8](https://github.com/Beilstein-Institut/BChemXtract/commit/f256ed821182112621dbb7ad6399332687c83923))
+* keep atom and crossing-bond order independent of identity hashes (1.4.x) ([210a4ab](https://github.com/Beilstein-Institut/BChemXtract/commit/210a4ab83efd6de6c0f1f65cd97181ff8e303b46))
+
 ## [1.4.4](https://github.com/Beilstein-Institut/BChemXtract/compare/v1.4.3...v1.4.4) (2026-11-11)
 
 
