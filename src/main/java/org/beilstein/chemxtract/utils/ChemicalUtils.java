@@ -68,6 +68,11 @@ public class ChemicalUtils {
    * wavy bonds, ChemDraw's mark for "either E or Z". A double bond with a wavy bond at one of its
    * atoms is therefore passed as unspecified, so the InChI leaves it open as the SMILES does.
    *
+   * <p>Around a conjugated macrocycle the InChI library also reads a configuration for the single
+   * bonds that join one ring to the next, as if they were double bonds. That configuration comes
+   * from how the drawing twists the macrocycle, so it is left out of the InChI; see {@link
+   * MacrocycleBondStereo}.
+   *
    * @param atomContainer AtomContainer for which the InChI representation is generated
    * @return InChIGenerator representing the InChI representation of the AtomContainer, returns null
    *     if InChI generation fails
@@ -81,7 +86,9 @@ public class ChemicalUtils {
     for (InchiFlag opt : opts) {
       options.append(" ").append(opt);
     }
-    InChIGenerator gen = factory.getInChIGenerator(atomContainer, options.toString());
+    InChIGenerator gen =
+        new MacrocycleBondStereo.Generator(
+            atomContainer, options.toString(), factory.getIgnoreAromaticBonds());
     InchiStatus status = gen.getStatus();
     if (status == InchiStatus.WARNING) {
       // InChI generated, but with warning message

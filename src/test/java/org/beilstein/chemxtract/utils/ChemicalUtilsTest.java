@@ -26,10 +26,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import javax.vecmath.Point2d;
 import javax.vecmath.Point3d;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.openscience.cdk.aromaticity.Kekulization;
+import org.openscience.cdk.inchi.InChIGeneratorFactory;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IBond;
+import org.openscience.cdk.layout.StructureDiagramGenerator;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
+import org.openscience.cdk.smiles.SmilesParser;
 
 class ChemicalUtilsTest {
 
@@ -55,6 +61,84 @@ class ChemicalUtilsTest {
     assertThat(wavy)
         .as("a wavy substituent bond leaves the configuration open")
         .doesNotContain("/b");
+  }
+
+  /**
+   * Around a large conjugated macrocycle the InChI library finds an alternating path and reads a
+   * cis/trans configuration for the single bonds joining one ring to the next. The configuration
+   * comes from how the ring happens to be drawn, so the same cycloparaphenylene got different keys.
+   */
+  @Test
+  void biarylBondsOfALargeMacrocycleCarryNoConfiguration() throws Exception {
+    IAtomContainer cpp = laidOut(CYCLOPARAPHENYLENE_10);
+
+    assertThat(libraryInchi(cpp))
+        .as("precondition: the InChI library reads E/Z for the biaryl bonds of the drawing")
+        .contains("/b");
+    assertThat(ChemicalUtils.getInChI(cpp).getInchi())
+        .as("the biaryl bonds of [10]cycloparaphenylene carry no configuration")
+        .doesNotContain("/b");
+    assertThat(ChemicalUtils.getInChI(cpp).getInchiKey())
+        .as("the key is the key of the same structure without any double-bond stereo")
+        .isEqualTo(
+            InChIGeneratorFactory.getInstance()
+                .getInChIGenerator(
+                    new SmilesParser(SilentChemObjectBuilder.getInstance())
+                        .parseSmiles(CYCLOPARAPHENYLENE_10),
+                    INCHI_OPTIONS)
+                .getInchiKey());
+  }
+
+  /**
+   * Porphyrins, corroles and rings of up to 16 atoms hold their bonds in one geometry, so the
+   * configuration the InChI library reads is the same for every drawing and stays in the InChI.
+   */
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "porphine (meso bonds), c1cc2cc3ccc(cc4ccc(cc5ccc(cc1n2)[nH]5)n4)[nH]3",
+    "tris(pentafluorophenyl)corrole (15-ring), " + CORROLE,
+    "dimethyltetraphenylene (8-ring), CC1=CC=CC2=C1C3=C(C=CC=C3C)C4=C(C=CC=C4)C5=C2C=CC=C5"
+  })
+  void configurationsFixedBySmallerRingsStay(String name, String smiles) throws Exception {
+    IAtomContainer molecule = laidOut(smiles);
+    String drawn = libraryInchi(molecule);
+
+    assertThat(drawn).as("precondition: the InChI library reads E/Z for %s", name).contains("/b");
+    assertThat(ChemicalUtils.getInChI(molecule).getInchi())
+        .as("%s keeps the configuration read from the drawing", name)
+        .isEqualTo(drawn);
+  }
+
+  private static final String INCHI_OPTIONS = " Polymers NPZz";
+
+  private static final String CYCLOPARAPHENYLENE_10 =
+      "c1cc2ccc1-c1ccc(cc1)-c1ccc(cc1)-c1ccc(cc1)-c1ccc(cc1)-c1ccc(cc1)-c1ccc(cc1)-c1ccc(cc1)"
+          + "-c1ccc(cc1)-c1ccc2cc1";
+
+  private static final String CORROLE =
+      "C1=C2C3=CC=C(C(=C4C=CC(=N4)C(=C5C=CC(=C(C(=C1)N2)C6=C(C(=C(C(=C6F)F)F)F)F)N5)"
+          + "C7=C(C(=C(C(=C7F)F)F)F)F)C8=C(C(=C(C(=C8F)F)F)F)F)N3";
+
+  /** The molecule as a Kekulé structure laid out in 2D by CDK. */
+  private static IAtomContainer laidOut(String smiles) throws Exception {
+    IAtomContainer molecule =
+        new SmilesParser(SilentChemObjectBuilder.getInstance()).parseSmiles(smiles);
+    Kekulization.kekulize(molecule);
+    for (IAtom atom : molecule.atoms()) {
+      atom.setIsAromatic(false);
+    }
+    for (IBond bond : molecule.bonds()) {
+      bond.setIsAromatic(false);
+    }
+    new StructureDiagramGenerator().generateCoordinates(molecule);
+    return molecule;
+  }
+
+  /** The InChI the library itself writes for the drawing, with the extractor's options. */
+  private static String libraryInchi(IAtomContainer molecule) throws Exception {
+    return InChIGeneratorFactory.getInstance()
+        .getInChIGenerator(molecule, INCHI_OPTIONS)
+        .getInchi();
   }
 
   /** Trans-2-butene in 2D, with the given display on the bond from C1 to C2. */
