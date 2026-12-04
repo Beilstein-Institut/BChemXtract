@@ -34,7 +34,6 @@ import org.openscience.cdk.aromaticity.Kekulization;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.graph.ShortestPaths;
 import org.openscience.cdk.inchi.InChIGenerator;
-import org.openscience.cdk.inchi.InChIGeneratorFactory;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IBond;
@@ -80,15 +79,15 @@ public class ChemicalUtils {
    */
   public static InChIGenerator getInChI(IAtomContainer atomContainer) throws CDKException {
     atomContainer = withWavyDoubleBondsUnspecified(atomContainer);
-    InChIGeneratorFactory factory = InChIGeneratorFactory.getInstance();
     StringBuilder options = new StringBuilder();
     InchiFlag[] opts = new InchiFlag[] {InchiFlag.Polymers, InchiFlag.NPZz};
     for (InchiFlag opt : opts) {
       options.append(" ").append(opt);
     }
     InChIGenerator gen =
-        new MacrocycleBondStereo.Generator(
-            atomContainer, options.toString(), factory.getIgnoreAromaticBonds());
+        // true is InChIGeneratorFactory's default for ignoreAromaticBonds (its getter is
+        // deprecated)
+        new MacrocycleBondStereo.Generator(atomContainer, options.toString(), true);
     InchiStatus status = gen.getStatus();
     if (status == InchiStatus.WARNING) {
       // InChI generated, but with warning message

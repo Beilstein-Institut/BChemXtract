@@ -79,7 +79,7 @@ final class MacrocycleBondStereo {
   static final int MIN_MACROCYCLE = 17;
 
   private static final Pattern DOUBLE_BOND_LAYER = Pattern.compile("/b([^/]*)");
-  private static final Pattern ENTRY = Pattern.compile("(\\d+)-(\\d+)[-+?u]");
+  private static final Pattern ENTRY = Pattern.compile("(\\d{1,9})-(\\d{1,9})[-+?u]");
   private static final Pattern NUMBERING = Pattern.compile("/N:([^/]*)");
 
   private MacrocycleBondStereo() {}
@@ -170,13 +170,18 @@ final class MacrocycleBondStereo {
     if (!m.find()) {
       return components;
     }
-    for (String component : m.group(1).split(";")) {
-      String[] numbers = component.split(",");
-      int[] indices = new int[numbers.length + 1];
-      for (int i = 0; i < numbers.length; i++) {
-        indices[i + 1] = Integer.parseInt(numbers[i]) - 1;
+    try {
+      for (String component : m.group(1).split(";")) {
+        String[] numbers = component.split(",");
+        int[] indices = new int[numbers.length + 1];
+        for (int i = 0; i < numbers.length; i++) {
+          indices[i + 1] = Integer.parseInt(numbers[i]) - 1;
+        }
+        components.add(indices);
       }
-      components.add(indices);
+    } catch (NumberFormatException e) {
+      // Malformed AuxInfo: keep the InChI as generated.
+      return new ArrayList<>();
     }
     return components;
   }
