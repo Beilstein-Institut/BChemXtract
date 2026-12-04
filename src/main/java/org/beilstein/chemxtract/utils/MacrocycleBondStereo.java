@@ -21,11 +21,16 @@
  */
 package org.beilstein.chemxtract.utils;
 
+import io.github.dan2097.jnainchi.InchiFlag;
 import io.github.dan2097.jnainchi.InchiKeyOutput;
 import io.github.dan2097.jnainchi.InchiKeyStatus;
+import io.github.dan2097.jnainchi.InchiOptions;
+import io.github.dan2097.jnainchi.InchiOutput;
+import io.github.dan2097.jnainchi.InchiStatus;
 import io.github.dan2097.jnainchi.JnaInchi;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -58,15 +63,26 @@ import org.slf4j.LoggerFactory;
  *
  * <ul>
  *   <li>is a single bond in the structure,
- *   <li>is not in a ring of up to {@value #SMALL_RING} atoms, while both its atoms are, and
- *   <li>has a smallest ring of at least {@value #MIN_MACROCYCLE} atoms through it.
+ *   <li>is not in a ring of up to {@value #SMALL_RING} atoms, while both its atoms are,
+ *   <li>has a smallest ring of at least {@value #MIN_MACROCYCLE} atoms through it, and
+ *   <li>does not join two nitrogen five-rings of a ring that also has meso bridges (atoms in no
+ *       small ring).
  * </ul>
  *
  * <p>Smaller rings fix the geometry of such a bond, so the configuration read there is the same for
  * every drawing and stays: the direct pyrrole bond of a corrole (15-ring), porphyrinoid bonds
  * (16-ring), triazole macrocycles (12-ring) and biaryl bonds in 8-membered rings such as
  * tetraphenylene. The meso bonds of a porphyrin do not qualify, because the meso carbon is in no
- * small ring.
+ * small ring. In expanded porphyrins such as sapphyrin the direct pyrrole bond lies in a larger
+ * ring, but the meso-bridged core holds it like the corrole bond, so its configuration stays too.
+ * Thiophene, pyrrole and azine units in a ring of directly joined aromatic rings, such as a
+ * cyclothiophene or a hetero-cycloparaphenylene, twist as freely as phenylenes and lose theirs.
+ *
+ * <p>Identical molecules share one entry of the layer, written with a multiplier such as {@code
+ * 2*43-41-}. The layer, and the second {@code /b} layer of isotopic structures, is expanded to one
+ * entry per molecule and edited, and the InChI library then writes the result in its canonical form
+ * again. Where a molecule keeps another configuration, that form lists the removed bonds as
+ * undefined ({@code ?}), as a fresh InChI of the structure does.
  */
 final class MacrocycleBondStereo {
 
@@ -80,6 +96,7 @@ final class MacrocycleBondStereo {
 
   private static final Pattern DOUBLE_BOND_LAYER = Pattern.compile("/b([^/]*)");
   private static final Pattern ENTRY = Pattern.compile("(\\d+)-(\\d+)[-+?u]");
+  private static final Pattern MULTIPLIED = Pattern.compile("(\\d+)\\*(.*)");
   private static final Pattern NUMBERING = Pattern.compile("/N:([^/]*)");
 
   private MacrocycleBondStereo() {}
@@ -91,58 +108,128 @@ final class MacrocycleBondStereo {
    * @param atomContainer the structure the InChI was generated from
    * @param inchi the InChI the library generated
    * @param auxInfo its AuxInfo, which maps InChI atom numbers back to the structure
+   * @param options the options the InChI was generated with
    * @return the InChI without those entries
    */
   static String withoutMacrocycleBondStereo(
-      IAtomContainer atomContainer, String inchi, String auxInfo) {
-    if (inchi == null || auxInfo == null) {
-      return inchi;
-    }
-    Matcher layer = DOUBLE_BOND_LAYER.matcher(inchi);
-    if (!layer.find()) {
+      IAtomContainer atomContainer, String inchi, String auxInfo, String options) {
+    if (inchi == null || auxInfo == null || !DOUBLE_BOND_LAYER.matcher(inchi).find()) {
       return inchi;
     }
     List<int[]> numbering = numbering(auxInfo);
-    String[] components = layer.group(1).split(";", -1);
     Set<IAtom> smallRingAtoms = new HashSet<>();
     Set<IBond> smallRingBonds = new HashSet<>();
+    Set<IAtom> azoleAtoms = new HashSet<>();
     try {
       for (IAtomContainer ring :
           Cycles.all(SMALL_RING).find(atomContainer).toRingSet().atomContainers()) {
         ring.atoms().forEach(smallRingAtoms::add);
         ring.bonds().forEach(smallRingBonds::add);
+        if (ring.getAtomCount() == 5 && hasNitrogen(ring)) {
+          ring.atoms().forEach(azoleAtoms::add);
+        }
       }
     } catch (CDKException e) {
       LOGGER.debug("Small rings not found, InChI double-bond layer kept", e);
       return inchi;
     }
+    // The main layer and the isotopic layer each have a /b; both name the same bonds.
+    Matcher layer = DOUBLE_BOND_LAYER.matcher(inchi);
+    StringBuilder edited = new StringBuilder();
     boolean removed = false;
-    for (int c = 0; c < components.length && c < numbering.size(); c++) {
-      if (components[c].isEmpty()) {
-        continue;
-      }
-      List<String> kept = new ArrayList<>();
-      for (String entry : components[c].split(",")) {
-        IBond bond = bondOf(atomContainer, numbering.get(c), entry);
-        if (bond != null
-            && bond.getOrder() == IBond.Order.SINGLE
-            && !smallRingBonds.contains(bond)
-            && smallRingAtoms.contains(bond.getBegin())
-            && smallRingAtoms.contains(bond.getEnd())
-            && smallestRingThrough(atomContainer, bond) >= MIN_MACROCYCLE) {
-          removed = true;
-        } else {
-          kept.add(entry);
+    while (layer.find()) {
+      String[] components = expanded(layer.group(1));
+      for (int c = 0; c < components.length && c < numbering.size(); c++) {
+        if (components[c].isEmpty()) {
+          continue;
         }
+        List<String> kept = new ArrayList<>();
+        for (String entry : components[c].split(",")) {
+          IBond bond = bondOf(atomContainer, numbering.get(c), entry);
+          if (bond != null
+              && bond.getOrder() == IBond.Order.SINGLE
+              && !smallRingBonds.contains(bond)
+              && smallRingAtoms.contains(bond.getBegin())
+              && smallRingAtoms.contains(bond.getEnd())
+              && isFreeMacrocycleBond(atomContainer, bond, smallRingAtoms, azoleAtoms)) {
+            removed = true;
+          } else {
+            kept.add(entry);
+          }
+        }
+        components[c] = String.join(",", kept);
       }
-      components[c] = String.join(",", kept);
+      String entries = String.join(";", components);
+      layer.appendReplacement(
+          edited,
+          Matcher.quoteReplacement(entries.replace(";", "").isEmpty() ? "" : "/b" + entries));
     }
-    if (!removed) {
-      return inchi;
+    layer.appendTail(edited);
+    return removed ? canonical(edited.toString(), inchi, options) : inchi;
+  }
+
+  /**
+   * The components of a layer, one per molecule, with multipliers such as {@code 2*} written out.
+   */
+  private static String[] expanded(String layer) {
+    List<String> components = new ArrayList<>();
+    for (String component : layer.split(";", -1)) {
+      Matcher m = MULTIPLIED.matcher(component);
+      if (m.matches()) {
+        components.addAll(Collections.nCopies(Integer.parseInt(m.group(1)), m.group(2)));
+      } else {
+        components.add(component);
+      }
     }
-    String entries = String.join(";", components);
-    String replacement = entries.replace(";", "").isEmpty() ? "" : "/b" + entries;
-    return inchi.substring(0, layer.start()) + replacement + inchi.substring(layer.end());
+    return components.toArray(new String[0]);
+  }
+
+  /**
+   * The edited InChI as the InChI library writes it, with identical entries joined under a
+   * multiplier again, or the generated InChI when the library cannot read the edited one.
+   */
+  private static String canonical(String edited, String generated, String options) {
+    InchiOptions.InchiOptionsBuilder builder = new InchiOptions.InchiOptionsBuilder();
+    for (String option : options.trim().split("\\s+")) {
+      try {
+        builder.withFlag(InchiFlag.valueOf(option));
+      } catch (IllegalArgumentException e) {
+        LOGGER.debug("InChI option {} not passed on", option);
+      }
+    }
+    InchiOutput output = JnaInchi.inchiToInchi(edited, builder.build());
+    if (output.getStatus() == InchiStatus.ERROR || output.getInchi() == null) {
+      LOGGER.warn("Edited InChI not readable, double-bond layer kept: {}", output.getMessage());
+      return generated;
+    }
+    return output.getInchi();
+  }
+
+  /**
+   * Whether the bond's configuration depends on the drawing: its smallest ring is a macrocycle,
+   * unless the bond joins two nitrogen five-rings of a ring with meso bridges, as the direct
+   * pyrrole bond of an expanded porphyrin does.
+   */
+  private static boolean isFreeMacrocycleBond(
+      IAtomContainer atomContainer, IBond bond, Set<IAtom> smallRingAtoms, Set<IAtom> azoleAtoms) {
+    List<IAtom> ring = smallestRingThrough(atomContainer, bond);
+    if (ring.size() < MIN_MACROCYCLE) {
+      return false;
+    }
+    boolean porphyrinoid =
+        azoleAtoms.contains(bond.getBegin())
+            && azoleAtoms.contains(bond.getEnd())
+            && ring.stream().anyMatch(atom -> !smallRingAtoms.contains(atom));
+    return !porphyrinoid;
+  }
+
+  private static boolean hasNitrogen(IAtomContainer ring) {
+    for (IAtom atom : ring.atoms()) {
+      if (Integer.valueOf(7).equals(atom.getAtomicNumber())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The bond an entry such as {@code 43-41-} names, or {@code null}. */
@@ -192,29 +279,34 @@ final class MacrocycleBondStereo {
     return components;
   }
 
-  /** Atom count of the smallest ring through the bond, or 0 when it is in no ring. */
-  private static int smallestRingThrough(IAtomContainer atomContainer, IBond bond) {
+  /** The atoms of the smallest ring through the bond, or none when it is in no ring. */
+  private static List<IAtom> smallestRingThrough(IAtomContainer atomContainer, IBond bond) {
     IAtom start = bond.getBegin();
     IAtom end = bond.getEnd();
-    Map<IAtom, Integer> distance = new HashMap<>();
+    Map<IAtom, IAtom> previous = new HashMap<>();
     Deque<IAtom> queue = new ArrayDeque<>();
-    distance.put(start, 0);
+    previous.put(start, start);
     queue.add(start);
     while (!queue.isEmpty()) {
       IAtom atom = queue.poll();
       for (IBond next : atomContainer.getConnectedBondsList(atom)) {
         IAtom neighbour = next.getOther(atom);
-        if (next == bond || distance.containsKey(neighbour)) {
+        if (next == bond || previous.containsKey(neighbour)) {
           continue;
         }
-        distance.put(neighbour, distance.get(atom) + 1);
+        previous.put(neighbour, atom);
         if (neighbour.equals(end)) {
-          return distance.get(neighbour) + 1;
+          List<IAtom> ring = new ArrayList<>();
+          for (IAtom a = end; a != start; a = previous.get(a)) {
+            ring.add(a);
+          }
+          ring.add(start);
+          return ring;
         }
         queue.add(neighbour);
       }
     }
-    return 0;
+    return List.of();
   }
 
   /** An {@link InChIGenerator} whose InChI and InChIKey leave out those configurations. */
@@ -226,7 +318,8 @@ final class MacrocycleBondStereo {
     Generator(IAtomContainer atomContainer, String options, boolean ignoreAromaticBonds)
         throws CDKException {
       super(atomContainer, options, ignoreAromaticBonds);
-      inchi = withoutMacrocycleBondStereo(atomContainer, super.getInchi(), super.getAuxInfo());
+      inchi =
+          withoutMacrocycleBondStereo(atomContainer, super.getInchi(), super.getAuxInfo(), options);
     }
 
     @Override
