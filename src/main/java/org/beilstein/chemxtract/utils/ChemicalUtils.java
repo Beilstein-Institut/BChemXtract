@@ -34,7 +34,6 @@ import org.openscience.cdk.aromaticity.Kekulization;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.graph.ShortestPaths;
 import org.openscience.cdk.inchi.InChIGenerator;
-import org.openscience.cdk.inchi.InChIGeneratorFactory;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IBond;
@@ -68,6 +67,11 @@ public class ChemicalUtils {
    * wavy bonds, ChemDraw's mark for "either E or Z". A double bond with a wavy bond at one of its
    * atoms is therefore passed as unspecified, so the InChI leaves it open as the SMILES does.
    *
+   * <p>Around a conjugated macrocycle the InChI library also reads a configuration for the single
+   * bonds that join one ring to the next, as if they were double bonds. That configuration comes
+   * from how the drawing twists the macrocycle, so it is left out of the InChI; see {@link
+   * MacrocycleBondStereo}.
+   *
    * @param atomContainer AtomContainer for which the InChI representation is generated
    * @return InChIGenerator representing the InChI representation of the AtomContainer, returns null
    *     if InChI generation fails
@@ -75,13 +79,15 @@ public class ChemicalUtils {
    */
   public static InChIGenerator getInChI(IAtomContainer atomContainer) throws CDKException {
     atomContainer = withWavyDoubleBondsUnspecified(atomContainer);
-    InChIGeneratorFactory factory = InChIGeneratorFactory.getInstance();
     StringBuilder options = new StringBuilder();
     InchiFlag[] opts = new InchiFlag[] {InchiFlag.Polymers, InchiFlag.NPZz};
     for (InchiFlag opt : opts) {
       options.append(" ").append(opt);
     }
-    InChIGenerator gen = factory.getInChIGenerator(atomContainer, options.toString());
+    InChIGenerator gen =
+        // true is InChIGeneratorFactory's default for ignoreAromaticBonds (its getter is
+        // deprecated)
+        new MacrocycleBondStereo.Generator(atomContainer, options.toString(), true);
     InchiStatus status = gen.getStatus();
     if (status == InchiStatus.WARNING) {
       // InChI generated, but with warning message
