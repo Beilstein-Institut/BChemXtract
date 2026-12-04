@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openscience.cdk.aromaticity.Kekulization;
+import org.openscience.cdk.inchi.InChIGenerator;
 import org.openscience.cdk.inchi.InChIGeneratorFactory;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
@@ -184,6 +185,21 @@ class ChemicalUtilsTest {
           .as("%s gets the InChI written without the biaryl configurations", smiles)
           .isEqualTo(zeroDimensionalInchi(smiles));
     }
+  }
+
+  /** A multiplier too large to read leaves the InChI as the library wrote it. */
+  @Test
+  void unreadableMultiplierKeepsTheInchi() throws Exception {
+    IAtomContainer cpp = laidOut(CYCLOPARAPHENYLENE_10);
+    InChIGenerator library =
+        InChIGeneratorFactory.getInstance().getInChIGenerator(cpp, INCHI_OPTIONS);
+    String inchi = library.getInchi().replace("/b", "/b99999999999*");
+
+    assertThat(
+            MacrocycleBondStereo.withoutMacrocycleBondStereo(
+                cpp, inchi, library.getAuxInfo(), INCHI_OPTIONS))
+        .as("the InChI is returned unedited")
+        .isEqualTo(inchi);
   }
 
   /**

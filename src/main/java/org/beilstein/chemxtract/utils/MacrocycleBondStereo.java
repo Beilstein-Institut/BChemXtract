@@ -139,6 +139,9 @@ final class MacrocycleBondStereo {
     boolean removed = false;
     while (layer.find()) {
       String[] components = expanded(layer.group(1));
+      if (components == null) {
+        return inchi;
+      }
       for (int c = 0; c < components.length && c < numbering.size(); c++) {
         if (components[c].isEmpty()) {
           continue;
@@ -169,14 +172,22 @@ final class MacrocycleBondStereo {
   }
 
   /**
-   * The components of a layer, one per molecule, with multipliers such as {@code 2*} written out.
+   * The components of a layer, one per molecule, with multipliers such as {@code 2*} written out,
+   * or {@code null} when a multiplier cannot be read.
    */
   private static String[] expanded(String layer) {
     List<String> components = new ArrayList<>();
     for (String component : layer.split(";", -1)) {
       Matcher m = MULTIPLIED.matcher(component);
       if (m.matches()) {
-        components.addAll(Collections.nCopies(Integer.parseInt(m.group(1)), m.group(2)));
+        int count;
+        try {
+          count = Integer.parseInt(m.group(1));
+        } catch (NumberFormatException e) {
+          LOGGER.debug("Multiplier {} not readable, InChI double-bond layer kept", m.group(1));
+          return null;
+        }
+        components.addAll(Collections.nCopies(count, m.group(2)));
       } else {
         components.add(component);
       }
