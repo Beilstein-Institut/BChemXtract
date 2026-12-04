@@ -79,7 +79,7 @@ final class MacrocycleBondStereo {
   static final int MIN_MACROCYCLE = 17;
 
   private static final Pattern DOUBLE_BOND_LAYER = Pattern.compile("/b([^/]*)");
-  private static final Pattern ENTRY = Pattern.compile("(\\d{1,9})-(\\d{1,9})[-+?u]");
+  private static final Pattern ENTRY = Pattern.compile("(\\d+)-(\\d+)[-+?u]");
   private static final Pattern NUMBERING = Pattern.compile("/N:([^/]*)");
 
   private MacrocycleBondStereo() {}
@@ -151,8 +151,14 @@ final class MacrocycleBondStereo {
     if (!m.matches()) {
       return null;
     }
-    int first = Integer.parseInt(m.group(1));
-    int second = Integer.parseInt(m.group(2));
+    int first;
+    int second;
+    try {
+      first = Integer.parseInt(m.group(1));
+      second = Integer.parseInt(m.group(2));
+    } catch (NumberFormatException e) {
+      return null;
+    }
     if (first >= numbering.length || second >= numbering.length) {
       return null;
     }
