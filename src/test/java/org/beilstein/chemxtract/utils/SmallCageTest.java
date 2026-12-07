@@ -65,7 +65,16 @@ class SmallCageTest {
   }
 
   @Test
+  void angularTricycleJunctionsAreNotCageAtoms() throws Exception {
+    assertThat(bridgehead("C1CC2CCC3CC123", 2)).as("junction next to the cyclobutane").isFalse();
+    assertThat(bridgehead("C1CC2CCC3CC123", 5)).as("other junction").isFalse();
+    assertThat(bridgehead("C1CCC2CCC3CC123", 3)).as("junction of the larger tricycle").isFalse();
+  }
+
+  @Test
   void largeBridgedRingsAreNotSmallCages() throws Exception {
+    assertThat(bridgehead("C12CCCC(CCC1)CCC2", 0)).as("[3.3.3]: three 8-rings").isTrue();
+    assertThat(bridgehead("C12CCCCC(CCC1)C2", 0)).as("[4.3.1]: one 9-ring").isFalse();
     assertThat(bridgehead("C12CCCCC(C1)CCCC2", 0)).as("[4.4.1] bridgehead").isFalse();
   }
 }

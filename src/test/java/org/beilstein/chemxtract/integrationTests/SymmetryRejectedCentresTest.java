@@ -78,6 +78,21 @@ class SymmetryRejectedCentresTest {
             "CC(C)(C)C1=CC(=CC(=C1)C2=CC=C3CC[C@]45CCC6=CC=C(C7=CC(=CC(=C7)C(C)(C)C)C(C)(C)C)C(=C64)OP(N(C)C)OC2=C35)C(C)(C)C");
   }
 
+  /**
+   * The cis-fused glycolurils of a cucurbituril-type host get no CIP descriptor, so they are not
+   * recovered for the SMILES. The InChI still reads their wedges.
+   */
+  @Test
+  void unrankedGlycolurilFusionsKeepTheirInchiStereo() throws Exception {
+    List<BCXSubstance> substances = substances("/cheminf/bugs/m35953830-i1.cdx");
+
+    assertThat(substances)
+        .extracting(BCXSubstance::getInchi)
+        .as("the glycoluril methines keep their configuration in the InChI")
+        .contains(
+            "InChI=1S/C30H36N16O10/c1-27-29(3)43-11-55-12-44(29)24(52)40(27)8-36-17-15-31(19(47)35(17)7-39(27)23(43)51)5-33-16-18-37(21(33)49)9-41-25(53)45-13-56-14-46-26(54)42(28(41,2)30(45,46)4)10-38(18)22(50)34(16)6-32(15)20(36)48/h15-18H,5-14H2,1-4H3/t15-,16+,17+,18-,27-,28+,29+,30-");
+  }
+
   private static String smilesOf(List<BCXSubstance> substances, String inchi) {
     List<BCXSubstance> matches =
         substances.stream().filter(s -> inchi.equals(s.getInchi())).toList();

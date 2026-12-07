@@ -64,6 +64,12 @@ public class StereoHandler {
   /** CIP descriptors of a tetrahedral stereocentre, including pseudo-asymmetric ones. */
   private static final Set<String> RANKED = Set.of("R", "S", "r", "s");
 
+  /**
+   * Atom property marking a wedged centre that CDK's symmetry check dropped and the CIP labeller
+   * could not rank; the InChI is generated with the wedges at it.
+   */
+  static final String INCHI_READS_WEDGES = "org.beilstein.chemxtract.inchiReadsWedges";
+
   private StereoHandler() {
     // utility class, prevent instantiation
   }
@@ -120,6 +126,10 @@ public class StereoHandler {
    * labeller, ranking all centres together, gives it R, S, r or s, and it is not a bridgehead of a
    * small cage, where wedges show perspective.
    *
+   * <p>A centre the labeller cannot rank is marked {@link #INCHI_READS_WEDGES}, so the InChI
+   * library judges its wedges itself: the labeller gives no descriptor to some ring stereo the
+   * InChI encodes, such as the cis-fused glycolurils of a cucurbituril-type host.
+   *
    * @param atomContainer the {@link IAtomContainer} being perceived
    * @param elements the stereo elements found so far; recovered centres are added to it
    * @param projections the projections the factory interprets
@@ -138,12 +148,7 @@ public class StereoHandler {
         elements.stream().map(IStereoElement::getFocus).collect(Collectors.toSet());
     Set<IAtom> candidates = new HashSet<>();
     for (IBond bond : atomContainer.bonds()) {
-      IAtom narrow =
-          switch (bond.getDisplay()) {
-            case WedgeBegin, WedgedHashBegin -> bond.getBegin();
-            case WedgeEnd, WedgedHashEnd -> bond.getEnd();
-            default -> null;
-          };
+      IAtom narrow = narrowEnd(bond);
       if (narrow != null && !settled.contains(narrow) && !skip.contains(narrow)) {
         candidates.add(narrow);
       }
@@ -170,9 +175,25 @@ public class StereoHandler {
     List<IStereoElement> all = new ArrayList<>(elements);
     all.addAll(recovered);
     Map<IAtom, String> labels = cipLabels(atomContainer, all);
-    recovered.stream()
-        .filter(chirality -> RANKED.contains(labels.getOrDefault(chirality.getChiralAtom(), "")))
-        .forEach(elements::add);
+    for (ITetrahedralChirality chirality : recovered) {
+      if (RANKED.contains(labels.getOrDefault(chirality.getChiralAtom(), ""))) {
+        elements.add(chirality);
+      } else {
+        chirality.getChiralAtom().setProperty(INCHI_READS_WEDGES, Boolean.TRUE);
+      }
+    }
+  }
+
+  /**
+   * The atom at the narrow end of a wedged or hashed-wedged bond, or {@code null} for any other
+   * bond.
+   */
+  static IAtom narrowEnd(IBond bond) {
+    return switch (bond.getDisplay()) {
+      case WedgeBegin, WedgedHashBegin -> bond.getBegin();
+      case WedgeEnd, WedgedHashEnd -> bond.getEnd();
+      default -> null;
+    };
   }
 
   /** The atoms at either end of a bond drawn wavy. */

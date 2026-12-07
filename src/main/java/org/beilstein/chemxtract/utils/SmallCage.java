@@ -88,14 +88,21 @@ final class SmallCage {
       }
     }
     for (int i = 0; i < through.size(); i++) {
+      Set<Long> edgesOfI = edges(through.get(i));
       for (int j = i + 1; j < through.size(); j++) {
-        Set<Long> shared = edges(through.get(i));
+        Set<Long> shared = new HashSet<>(edgesOfI);
         shared.retainAll(edges(through.get(j)));
         int s = shared.size();
         int r1 = through.get(i).length;
         int r2 = through.get(j).length;
         boolean everyBridgeHasAnAtom = s >= 2 && r1 - s >= 2 && r2 - s >= 2;
-        if (everyBridgeHasAnAtom && isPathEndingAt(shared, index) && r1 + r2 - 2 * s <= MAX_RING) {
+        // the rings meet only along the shared path (s + 1 atoms), so their other bridges and the
+        // shared one form a third ring
+        boolean meetOnlyOnThePath = commonAtoms(through.get(i), through.get(j)) == s + 1;
+        if (everyBridgeHasAnAtom
+            && meetOnlyOnThePath
+            && isPathEndingAt(shared, index)
+            && r1 + r2 - 2 * s <= MAX_RING) {
           return true;
         }
       }
@@ -112,6 +119,10 @@ final class SmallCage {
     }
     long ends = degree.values().stream().filter(d -> d == 1).count();
     return ends == 2 && degree.getOrDefault(index, 0) == 1;
+  }
+
+  private static long commonAtoms(int[] a, int[] b) {
+    return Arrays.stream(a).filter(x -> Arrays.stream(b).anyMatch(y -> y == x)).count();
   }
 
   private static Set<Long> edges(int[] cycle) {

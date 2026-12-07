@@ -169,9 +169,10 @@ public class ChemicalUtils {
    * Returns the structure the InChI is generated from: a copy whose single bonds are drawn plain,
    * so the InChI library takes tetrahedral stereo from the stereo elements. Bonds at the terminal
    * atoms of an allene keep their wedges: with 2D coordinates present the library ignores the
-   * allene's stereo element and reads the wedge. A double bond with a wavy bond at either atom is
-   * marked {@link IBond.Stereo#E_OR_Z}. Fragments that carry only 3D coordinates are still read
-   * from those coordinates.
+   * allene's stereo element and reads the wedge. So do wedges at a centre CDK dropped and the CIP
+   * labeller could not rank (see {@link StereoHandler#INCHI_READS_WEDGES}). A double bond with a
+   * wavy bond at either atom is marked {@link IBond.Stereo#E_OR_Z}. Fragments that carry only 3D
+   * coordinates are still read from those coordinates.
    */
   private static IAtomContainer inchiInput(IAtomContainer atomContainer) {
     IAtomContainer copy;
@@ -193,8 +194,12 @@ public class ChemicalUtils {
       }
     }
     for (IBond bond : copy.bonds()) {
+      IAtom narrow = StereoHandler.narrowEnd(bond);
+      boolean unranked =
+          narrow != null && narrow.getProperty(StereoHandler.INCHI_READS_WEDGES) != null;
       // only single bonds: CDK keeps E_OR_Z in a double bond's display
       if (bond.getOrder() == IBond.Order.SINGLE
+          && !unranked
           && !alleneEnds.contains(bond.getBegin())
           && !alleneEnds.contains(bond.getEnd())) {
         bond.setDisplay(IBond.Display.Solid);
