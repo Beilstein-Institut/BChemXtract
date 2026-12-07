@@ -85,7 +85,9 @@ class SmilesGenerationFallbackTest {
 
     assertThat(substances).hasSize(1);
     BCXSubstance peptide = substances.getFirst();
-    assertThat(peptide.getInchiKey()).isEqualTo("WIBFOGMDBPAPMD-XALDNWMSSA-N");
+    // four centres the InChI library used to call ambiguous from the wedges now come from CDK's
+    // stereo elements, as in the SMILES
+    assertThat(peptide.getInchiKey()).isEqualTo("WIBFOGMDBPAPMD-XLKQKAKPSA-N");
     assertThat(peptide.getAtomContainer().getAtomCount()).isEqualTo(364);
     assertThat(peptide.getSmiles()).as("a SMILES must be produced").isNotNull();
   }

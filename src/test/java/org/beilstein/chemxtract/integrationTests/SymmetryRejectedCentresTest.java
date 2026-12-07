@@ -60,9 +60,7 @@ class SymmetryRejectedCentresTest {
   void perspectiveWedgesAtACageBridgeheadStayWithoutStereo() throws Exception {
     List<BCXSubstance> substances = substances("/cheminf/bugs/m19747083-6.cdx");
 
-    assertThat(
-            smilesOf(
-                substances, "InChI=1S/C6H9NO2/c8-5(9)6-1-4(2-6)3-7-6/h4,7H,1-3H2,(H,8,9)/t4-,6+"))
+    assertThat(smilesOf(substances, "InChI=1S/C6H9NO2/c8-5(9)6-1-4(2-6)3-7-6/h4,7H,1-3H2,(H,8,9)"))
         .as("the bicyclo[2.1.1]hexane bridgeheads gain no configuration")
         .isEqualTo("C1C2CC1(C(=O)[O-])[NH2+]C2");
   }

@@ -45,6 +45,7 @@ import org.openscience.cdk.silent.SilentChemObjectBuilder;
 import org.openscience.cdk.smiles.SmiFlavor;
 import org.openscience.cdk.smiles.SmilesGenerator;
 import org.openscience.cdk.smiles.SmilesParser;
+import org.openscience.cdk.stereo.ExtendedTetrahedral;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,9 +64,12 @@ public class ChemicalUtils {
   /**
    * Generates an InChI representation for the given AtomContainer.
    *
-   * <p>The InChI library reads double-bond configurations from the drawn coordinates and ignores
-   * wavy bonds, ChemDraw's mark for "either E or Z". A double bond with a wavy bond at one of its
-   * atoms is therefore passed as unspecified, so the InChI leaves it open as the SMILES does.
+   * <p>The InChI library reads stereo from the drawing as well as from the stereo elements, and the
+   * drawing wins. It is given a copy whose single bonds are plain (see {@link #inchiInput}), so
+   * tetrahedral stereo comes from the stereo elements, as in the SMILES. Double-bond configurations
+   * are still read from the 2D coordinates; the library ignores wavy bonds, ChemDraw's mark for
+   * "either E or Z", so a double bond with a wavy bond at one of its atoms is passed as
+   * unspecified.
    *
    * <p>Around a conjugated macrocycle the InChI library also reads a configuration for the single
    * bonds that join one ring to the next, as if they were double bonds. That configuration comes
@@ -78,7 +82,7 @@ public class ChemicalUtils {
    * @throws CDKException If InChI generation encounters an error or warning
    */
   public static InChIGenerator getInChI(IAtomContainer atomContainer) throws CDKException {
-    atomContainer = withWavyDoubleBondsUnspecified(atomContainer);
+    atomContainer = inchiInput(atomContainer);
     StringBuilder options = new StringBuilder();
     InchiFlag[] opts = new InchiFlag[] {InchiFlag.Polymers, InchiFlag.NPZz};
     for (InchiFlag opt : opts) {
@@ -162,26 +166,41 @@ public class ChemicalUtils {
   }
 
   /**
-   * Returns a copy whose double bonds with a wavy bond at either atom are marked {@link
-   * IBond.Stereo#E_OR_Z}, or the container itself when it has none.
+   * Returns the structure the InChI is generated from: a copy whose single bonds are drawn plain,
+   * so the InChI library takes tetrahedral stereo from the stereo elements. Bonds at the terminal
+   * atoms of an allene keep their wedges: with 2D coordinates present the library ignores the
+   * allene's stereo element and reads the wedge. A double bond with a wavy bond at either atom is
+   * marked {@link IBond.Stereo#E_OR_Z}. Fragments that carry only 3D coordinates are still read
+   * from those coordinates.
    */
-  private static IAtomContainer withWavyDoubleBondsUnspecified(IAtomContainer atomContainer) {
-    List<Integer> unspecified = new ArrayList<>();
-    for (IBond bond : atomContainer.bonds()) {
-      if (bond.getOrder() == IBond.Order.DOUBLE && hasWavyNeighbour(atomContainer, bond)) {
-        unspecified.add(atomContainer.indexOf(bond));
-      }
-    }
-    if (unspecified.isEmpty()) {
-      return atomContainer;
-    }
+  private static IAtomContainer inchiInput(IAtomContainer atomContainer) {
     IAtomContainer copy;
     try {
       copy = atomContainer.clone();
     } catch (CloneNotSupportedException e) {
       throw new IllegalStateException("Could not copy the structure for InChI generation", e);
     }
-    unspecified.forEach(index -> copy.getBond(index).setStereo(IBond.Stereo.E_OR_Z));
+    Set<IAtom> alleneEnds = new HashSet<>();
+    for (IStereoElement<?, ?> element : copy.stereoElements()) {
+      if (element instanceof ExtendedTetrahedral allene) {
+        Collections.addAll(alleneEnds, allene.findTerminalAtoms(copy));
+      }
+    }
+    List<IBond> eitherEOrZ = new ArrayList<>();
+    for (IBond bond : copy.bonds()) {
+      if (bond.getOrder() == IBond.Order.DOUBLE && hasWavyNeighbour(copy, bond)) {
+        eitherEOrZ.add(bond);
+      }
+    }
+    for (IBond bond : copy.bonds()) {
+      // only single bonds: CDK keeps E_OR_Z in a double bond's display
+      if (bond.getOrder() == IBond.Order.SINGLE
+          && !alleneEnds.contains(bond.getBegin())
+          && !alleneEnds.contains(bond.getEnd())) {
+        bond.setDisplay(IBond.Display.Solid);
+      }
+    }
+    eitherEOrZ.forEach(bond -> bond.setStereo(IBond.Stereo.E_OR_Z));
     return copy;
   }
 
