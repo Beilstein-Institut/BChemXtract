@@ -114,6 +114,26 @@ class DrawnStereoPrecedenceTest {
         .containsExactly("WQZGKKKJIJFFOK-DVKNGEFBSA-N");
   }
 
+  /**
+   * ChemDraw's furanose template draws the front edge of a Haworth ring bold, with the two edges
+   * beside it wedged and tapering into C1 and C4. Those wedges are perspective, like the bold edge;
+   * kept as wedges, the InChI read a configuration at the anomeric carbon that its wavy bond leaves
+   * open, and the InChI disagreed with the SMILES.
+   */
+  @Test
+  void wedgedHaworthRingEdgesAreReadAsPerspective() throws Exception {
+    List<BCXSubstance> furanoses =
+        substances(document("/cheminf/bugs/m42724826-1.cdx")).stream()
+            .filter(substance -> substance.getInchiKey().startsWith("AVVWPBAENSWJCB-"))
+            .toList();
+
+    assertThat(furanoses).as("one furanose").hasSize(1);
+    assertThat(furanoses.getFirst().getInchi())
+        .as("the anomeric carbon with the wavy bond stays undefined, as in the SMILES")
+        .isEqualTo(
+            "InChI=1S/C6H12O6/c7-1-2(8)5-3(9)4(10)6(11)12-5/h2-11H,1H2/t2-,3-,4-,5+,6?/m1/s1");
+  }
+
   private List<String> inchiKeys(String resource) throws Exception {
     return inchiKeys(document(resource));
   }
@@ -127,9 +147,11 @@ class DrawnStereoPrecedenceTest {
   }
 
   private List<String> inchiKeys(CDDocument document) {
+    return substances(document).stream().map(BCXSubstance::getInchiKey).toList();
+  }
+
+  private List<BCXSubstance> substances(CDDocument document) {
     return new SubstanceXtractor(SilentChemObjectBuilder.getInstance())
-        .xtractUnique(document, new BCXSubstanceInfo(), false).stream()
-            .map(BCXSubstance::getInchiKey)
-            .toList();
+        .xtractUnique(document, new BCXSubstanceInfo(), false);
   }
 }
