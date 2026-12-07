@@ -193,7 +193,9 @@ public class StereoHandler {
    * <p>Every bond at a chair is reset, and a chair also enables Haworth and Fischer as before. A
    * Haworth-shaped outline alone is common in ordinary drawings, where a vertical substituent would
    * be misread as up or down, so a ring counts as Haworth only when an edge is drawn bold or
-   * hashed, and it loses just its bold, hashed and wavy bonds so a real wedge is kept.
+   * hashed. It loses its bold, hashed and wavy bonds and any wedge drawn along a ring edge, as
+   * ChemDraw's furanose template tapers the edges beside the front edge into C1 and C4; a wedge to
+   * a substituent is a real wedge and is kept.
    *
    * @param atomContainer the {@link IAtomContainer} to analyze
    * @param bondMap mapping of {@link CDBond} to {@link IBond} giving each bond's drawn style
@@ -203,6 +205,13 @@ public class StereoHandler {
       IAtomContainer atomContainer, Map<CDBond, IBond> bondMap) {
     Set<IBond> perspective = bondsDrawn(bondMap, CDBondDisplay.Bold, CDBondDisplay.Hash);
     Set<IBond> wavy = bondsDrawn(bondMap, CDBondDisplay.Wavy);
+    Set<IBond> wedged =
+        bondsDrawn(
+            bondMap,
+            CDBondDisplay.WedgeBegin,
+            CDBondDisplay.WedgeEnd,
+            CDBondDisplay.WedgedHashBegin,
+            CDBondDisplay.WedgedHashEnd);
     Set<Projection> projections = EnumSet.noneOf(Projection.class);
     SugarProjectionDetector detector = new SugarProjectionDetector(atomContainer);
     for (int[] ring : detector.findChairProjections()) {
@@ -226,7 +235,13 @@ public class StereoHandler {
         continue;
       }
       bonds.stream()
-          .filter(bond -> perspective.contains(bond) || wavy.contains(bond))
+          .filter(
+              bond ->
+                  perspective.contains(bond)
+                      || wavy.contains(bond)
+                      || (wedged.contains(bond)
+                          && atoms.contains(bond.getBegin())
+                          && atoms.contains(bond.getEnd())))
           .forEach(bond -> bond.setDisplay(IBond.Display.Solid));
       projections.add(Projection.Haworth);
     }
