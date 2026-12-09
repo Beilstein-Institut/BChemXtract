@@ -21,7 +21,6 @@
  */
 package org.beilstein.chemxtract.utils;
 
-import com.simolecule.centres.CdkLabeller;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -451,8 +450,8 @@ public class StereoHandler {
    * Generates tetrahedral chirality stereochemical elements for atoms with defined CIP type.
    *
    * <p>R/S depends on ligand priority, not ligand order, so each element is labelled with {@link
-   * CdkLabeller} and inverted when that label disagrees with ChemDraw's. A centre the labeller
-   * cannot rank, such as one inside a large polycyclic cage, is left without stereo.
+   * BudgetedCipLabeller} and inverted when that label disagrees with ChemDraw's. A centre the
+   * labeller cannot rank, such as one inside a large polycyclic cage, is left without stereo.
    *
    * @param atomContainer the {@link IAtomContainer} containing the atoms
    * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
@@ -499,8 +498,8 @@ public class StereoHandler {
    * element in the container, so its label does not depend on the other centres' guesses.
    *
    * <p>Legacy {@code CIPTool} walks every path through the ligands without a bound and never
-   * returns on cages with dozens of rings; {@link CdkLabeller} stops after a fixed node budget and
-   * leaves the centre unlabelled.
+   * returns on cages with dozens of rings; {@link BudgetedCipLabeller} stops after a fixed work
+   * budget and leaves the centre unlabelled.
    *
    * @param atomContainer the {@link IAtomContainer} holding the centre; its stereo elements and CIP
    *     properties are restored afterwards
@@ -526,7 +525,7 @@ public class StereoHandler {
     atomContainer.stereoElements().forEach(saved::add);
     atomContainer.setStereoElements(new ArrayList<>(elements));
     try {
-      CdkLabeller.label(atomContainer);
+      BudgetedCipLabeller.label(atomContainer);
       Map<IAtom, String> labels = new HashMap<>();
       for (IAtom atom : atomContainer.atoms()) {
         Object descriptor = atom.getProperty(CDKConstants.CIP_DESCRIPTOR);
