@@ -202,11 +202,13 @@ public class AtomConverter {
     double z;
     // ChemDraw's y axis points down, CDK's up. In 3D, z is negated with y: ChemDraw's z points
     // into the screen, and flipping y alone would mirror the molecule and invert every
-    // stereocentre.
-    // Checked on the drawings, not on ChemDraw's stored R/S labels: 3D x/y equal the 2D position,
-    // and the Bold near edges of perspective drawings carry the lowest z (m47677940-i1,
-    // m5445236-i2/-i10/-i11). Hand-drawn wedges do not follow the stored z; wedged fragments are
-    // read from their wedges, not from 3D.
+    // stereocentre. The CDX format calls its 3D frame right-handed, and with x right and y down
+    // that puts z into the screen.
+    // Checked on the corpus: in wedge-free fragments with real 3D, the centres read this way carry
+    // the R/S label ChemDraw stored on them (12 of 12 in 6 fragments from 5 papers, among them
+    // m47677940-i1); mirrored, none would. 3D x/y equal the 2D position, and the Bold near edges of
+    // perspective drawings mostly carry the lowest z. Hand-drawn wedges do not follow the stored z;
+    // wedged fragments are read from their wedges, not from 3D.
     if (source.getPosition3D() != null) {
       CDPoint3D point3D = source.getPosition3D();
       x = point3D.getX();
