@@ -21,10 +21,10 @@
  */
 package org.beilstein.chemxtract.utils;
 
-import com.simolecule.centres.CdkLabeller;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +47,8 @@ import org.openscience.cdk.interfaces.ITetrahedralChirality;
 import org.openscience.cdk.stereo.Projection;
 import org.openscience.cdk.stereo.StereoElementFactory;
 import org.openscience.cdk.stereo.TetrahedralChirality;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Utility class for setting stereochemistry in CDK {@link IAtomContainer} objects.
@@ -57,8 +59,13 @@ import org.openscience.cdk.stereo.TetrahedralChirality;
  */
 public class StereoHandler {
 
+  private static final Logger LOGGER = LoggerFactory.getLogger(StereoHandler.class);
+
   /** Spread of z, in ChemDraw points, below which 3D coordinates count as flat. */
   private static final double FLAT_Z_TOLERANCE = 0.01;
+
+  /** CIP descriptors of a tetrahedral stereocentre, including pseudo-asymmetric ones. */
+  private static final Set<String> RANKED = Set.of("R", "S", "r", "s");
 
   private StereoHandler() {
     // utility class, prevent instantiation
@@ -70,7 +77,8 @@ public class StereoHandler {
    *
    * <p>Stereo is perceived from wedges, from chair, Haworth and Fischer projections, and, where the
    * drawing leaves an atom undefined, from the CIP label ChemDraw stored on it. An atom with a wavy
-   * bond gets no tetrahedral stereo.
+   * bond gets no tetrahedral stereo. A wedged centre that CDK's symmetry check rejects is kept when
+   * the CIP labeller ranks it, except at the bridgehead of a small cage.
    *
    * @param atomContainer the {@link IAtomContainer} to set stereochemistry on
    * @param bondMap mapping of {@link CDBond} to {@link IBond} used to read the drawn bond styles
@@ -102,7 +110,161 @@ public class StereoHandler {
         .filter(element -> !highlighted.contains(element.getFocus()))
         .forEach(elements::add);
     filterWavyBonds(elements, bondMap);
+    Set<IAtom> skip = new HashSet<>(highlighted);
+    skip.addAll(atomsAtWavyBonds(bondMap));
+    recoverSymmetryRejectedCentres(atomContainer, elements, projections, skip);
     elements.forEach(atomContainer::addStereoElement);
+  }
+
+  /**
+   * Adds the wedged centres CDK's symmetry check rejected. With projections to interpret, the
+   * factory always checks symmetry, and it drops centres it ranks only as potentially stereogenic:
+   * ring-fusion carbons of a decalin, pseudo-asymmetric centres. Such a centre is kept when the CIP
+   * labeller, ranking all centres together, gives it R, S, r or s, and it is not a bridgehead of a
+   * small cage, where wedges show perspective.
+   *
+   * <p>A centre the labeller cannot rank is kept when the InChI depends on it (see {@link
+   * #inchiStereocentres}): the labeller gives no descriptor to some ring stereo the InChI encodes,
+   * such as the cis-fused glycolurils of a cucurbituril-type host, nor to a centre whose ranking
+   * runs out of its work budget.
+   *
+   * @param atomContainer the {@link IAtomContainer} being perceived
+   * @param elements the stereo elements found so far; recovered centres are added to it
+   * @param projections the projections the factory interprets
+   * @param skip atoms that must not become centres here (highlights, atoms at wavy bonds)
+   */
+  private static void recoverSymmetryRejectedCentres(
+      IAtomContainer atomContainer,
+      List<IStereoElement> elements,
+      Set<Projection> projections,
+      Set<IAtom> skip) {
+    if (!GeometryUtil.has2DCoordinates(atomContainer)
+        || GeometryUtil.has3DCoordinates(atomContainer)) {
+      return;
+    }
+    Set<Object> settled =
+        elements.stream().map(IStereoElement::getFocus).collect(Collectors.toSet());
+    Set<IAtom> candidates = new HashSet<>();
+    for (IBond bond : atomContainer.bonds()) {
+      IAtom narrow = narrowEnd(bond);
+      if (narrow != null && !settled.contains(narrow) && !skip.contains(narrow)) {
+        candidates.add(narrow);
+      }
+    }
+    if (candidates.isEmpty()) {
+      return;
+    }
+    int[][] cycles = SmallCage.cycles(atomContainer);
+    List<ITetrahedralChirality> recovered = new ArrayList<>();
+    for (IStereoElement<?, ?> element :
+        StereoElementFactory.using2DCoordinates(atomContainer)
+            .interpretProjections(projections.toArray(Projection[]::new))
+            .checkSymmetry(false)
+            .createAll()) {
+      if (element instanceof ITetrahedralChirality chirality
+          && candidates.contains(chirality.getChiralAtom())
+          && !SmallCage.isBridgehead(atomContainer, chirality.getChiralAtom(), cycles)) {
+        recovered.add(chirality);
+      }
+    }
+    if (recovered.isEmpty()) {
+      return;
+    }
+    List<IStereoElement> all = new ArrayList<>(elements);
+    all.addAll(recovered);
+    Map<IAtom, String> labels = cipLabels(atomContainer, all);
+    List<ITetrahedralChirality> unranked = new ArrayList<>();
+    for (ITetrahedralChirality chirality : recovered) {
+      if (RANKED.contains(labels.getOrDefault(chirality.getChiralAtom(), ""))) {
+        elements.add(chirality);
+      } else {
+        unranked.add(chirality);
+      }
+    }
+    elements.addAll(inchiStereocentres(atomContainer, elements, unranked));
+  }
+
+  /**
+   * Returns the centres among {@code unranked} the InChI depends on: leaving one of them out
+   * changes the InChI, which then marks the centre undefined or drops a configuration that rests on
+   * it. A centre with two identical substituents, such as a gem-dimethyl carbon, leaves it
+   * unchanged. The centres left out are those the InChI ignores, so dropping them together leaves
+   * it unchanged as well, and the SMILES and the InChI carry the same centres.
+   *
+   * <p>No centre is kept when the InChI cannot be generated, for example while the fragment still
+   * holds R groups, or when the fragment exceeds {@link Definitions#MAX_ATOM_COUNT} atoms and is
+   * dropped later anyway. The container's own stereo elements are restored afterwards.
+   *
+   * @param atomContainer the {@link IAtomContainer} holding the centres
+   * @param elements the stereo elements kept so far
+   * @param unranked the centres the CIP labeller gave no descriptor
+   * @return the centres to keep
+   */
+  private static List<ITetrahedralChirality> inchiStereocentres(
+      IAtomContainer atomContainer,
+      List<IStereoElement> elements,
+      List<ITetrahedralChirality> unranked) {
+    if (unranked.isEmpty() || atomContainer.getAtomCount() > Definitions.MAX_ATOM_COUNT) {
+      return List.of();
+    }
+    List<IStereoElement> saved = new ArrayList<>();
+    atomContainer.stereoElements().forEach(saved::add);
+    try {
+      String reference = inchiWith(atomContainer, elements, unranked, null);
+      if (reference == null) {
+        LOGGER.debug("No InChI for the fragment, {} unranked centres dropped", unranked.size());
+        return List.of();
+      }
+      List<ITetrahedralChirality> kept = new ArrayList<>();
+      for (ITetrahedralChirality chirality : unranked) {
+        String without = inchiWith(atomContainer, elements, unranked, chirality);
+        if (without != null && !without.equals(reference)) {
+          kept.add(chirality);
+        }
+      }
+      return kept;
+    } finally {
+      atomContainer.setStereoElements(saved);
+    }
+  }
+
+  /**
+   * The InChI with {@code elements} and {@code unranked} as stereo elements, except {@code left}.
+   */
+  private static String inchiWith(
+      IAtomContainer atomContainer,
+      List<IStereoElement> elements,
+      List<ITetrahedralChirality> unranked,
+      ITetrahedralChirality left) {
+    List<IStereoElement> all = new ArrayList<>(elements);
+    unranked.stream().filter(chirality -> chirality != left).forEach(all::add);
+    atomContainer.setStereoElements(all);
+    return ChemicalUtils.inchiOrNull(atomContainer);
+  }
+
+  /**
+   * The atom at the narrow end of a wedged or hashed-wedged bond, or {@code null} for any other
+   * bond.
+   */
+  private static IAtom narrowEnd(IBond bond) {
+    return switch (bond.getDisplay()) {
+      case WedgeBegin, WedgedHashBegin -> bond.getBegin();
+      case WedgeEnd, WedgedHashEnd -> bond.getEnd();
+      default -> null;
+    };
+  }
+
+  /** The atoms at either end of a bond drawn wavy. */
+  private static Set<IAtom> atomsAtWavyBonds(Map<CDBond, IBond> bondMap) {
+    Set<IAtom> atoms = new HashSet<>();
+    bondMap.forEach(
+        (cdBond, bond) -> {
+          if (cdBond.getBondDisplay() == CDBondDisplay.Wavy) {
+            atoms.add(bond.getBegin());
+            atoms.add(bond.getEnd());
+          }
+        });
+    return atoms;
   }
 
   /**
@@ -338,29 +500,17 @@ public class StereoHandler {
    */
   private static void filterWavyBonds(
       List<IStereoElement> stereoElements, Map<CDBond, IBond> bondMap) {
-    List<IBond> wavyBonds =
-        bondMap.entrySet().stream()
-            .filter(entry -> entry.getKey().getBondDisplay() == CDBondDisplay.Wavy)
-            .map(Map.Entry::getValue)
-            .toList();
-    List<IStereoElement> wavyElements =
-        stereoElements.stream()
-            .filter(
-                element ->
-                    element.getFocus() instanceof IAtom atom
-                        && wavyBonds.stream()
-                            .anyMatch(
-                                bond -> bond.getBegin().equals(atom) || bond.getEnd().equals(atom)))
-            .toList();
-    stereoElements.removeAll(wavyElements);
+    Set<IAtom> wavyAtoms = atomsAtWavyBonds(bondMap);
+    stereoElements.removeIf(
+        element -> element.getFocus() instanceof IAtom atom && wavyAtoms.contains(atom));
   }
 
   /**
    * Generates tetrahedral chirality stereochemical elements for atoms with defined CIP type.
    *
    * <p>R/S depends on ligand priority, not ligand order, so each element is labelled with {@link
-   * CdkLabeller} and inverted when that label disagrees with ChemDraw's. A centre the labeller
-   * cannot rank, such as one inside a large polycyclic cage, is left without stereo.
+   * BudgetedCipLabeller} and inverted when that label disagrees with ChemDraw's. A centre the
+   * labeller cannot rank, such as one inside a large polycyclic cage, is left without stereo.
    *
    * @param atomContainer the {@link IAtomContainer} containing the atoms
    * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
@@ -407,8 +557,8 @@ public class StereoHandler {
    * element in the container, so its label does not depend on the other centres' guesses.
    *
    * <p>Legacy {@code CIPTool} walks every path through the ligands without a bound and never
-   * returns on cages with dozens of rings; {@link CdkLabeller} stops after a fixed node budget and
-   * leaves the centre unlabelled.
+   * returns on cages with dozens of rings; {@link BudgetedCipLabeller} stops after a fixed work
+   * budget and leaves the centre unlabelled.
    *
    * @param atomContainer the {@link IAtomContainer} holding the centre; its stereo elements and CIP
    *     properties are restored afterwards
@@ -416,13 +566,33 @@ public class StereoHandler {
    * @return the descriptor ({@code "R"}, {@code "S"}, ...), or {@code null} if none was assigned
    */
   private static String cipLabel(IAtomContainer atomContainer, ITetrahedralChirality chirality) {
+    return cipLabels(atomContainer, List.of(chirality)).get(chirality.getChiralAtom());
+  }
+
+  /**
+   * Returns the CIP descriptors the labeller assigns to the foci of {@code elements}, ranked
+   * together as the only stereo elements in the container; r and s need their partner centres
+   * present. The container's own stereo elements and CIP properties are restored afterwards.
+   *
+   * @param atomContainer the {@link IAtomContainer} holding the centres
+   * @param elements the stereo elements to rank
+   * @return the descriptor of each labelled atom
+   */
+  private static Map<IAtom, String> cipLabels(
+      IAtomContainer atomContainer, List<? extends IStereoElement> elements) {
     List<IStereoElement> saved = new ArrayList<>();
     atomContainer.stereoElements().forEach(saved::add);
-    atomContainer.setStereoElements(List.of(chirality));
+    atomContainer.setStereoElements(new ArrayList<>(elements));
     try {
-      CdkLabeller.label(atomContainer);
-      Object descriptor = chirality.getChiralAtom().getProperty(CDKConstants.CIP_DESCRIPTOR);
-      return descriptor == null ? null : descriptor.toString();
+      BudgetedCipLabeller.label(atomContainer);
+      Map<IAtom, String> labels = new HashMap<>();
+      for (IAtom atom : atomContainer.atoms()) {
+        Object descriptor = atom.getProperty(CDKConstants.CIP_DESCRIPTOR);
+        if (descriptor != null) {
+          labels.put(atom, descriptor.toString());
+        }
+      }
+      return labels;
     } finally {
       atomContainer.atoms().forEach(a -> a.removeProperty(CDKConstants.CIP_DESCRIPTOR));
       atomContainer.bonds().forEach(b -> b.removeProperty(CDKConstants.CIP_DESCRIPTOR));

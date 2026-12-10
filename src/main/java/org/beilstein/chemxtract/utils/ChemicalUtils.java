@@ -45,6 +45,7 @@ import org.openscience.cdk.silent.SilentChemObjectBuilder;
 import org.openscience.cdk.smiles.SmiFlavor;
 import org.openscience.cdk.smiles.SmilesGenerator;
 import org.openscience.cdk.smiles.SmilesParser;
+import org.openscience.cdk.stereo.ExtendedTetrahedral;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,9 +64,12 @@ public class ChemicalUtils {
   /**
    * Generates an InChI representation for the given AtomContainer.
    *
-   * <p>The InChI library reads double-bond configurations from the drawn coordinates and ignores
-   * wavy bonds, ChemDraw's mark for "either E or Z". A double bond with a wavy bond at one of its
-   * atoms is therefore passed as unspecified, so the InChI leaves it open as the SMILES does.
+   * <p>The InChI library reads stereo from the drawing as well as from the stereo elements, and the
+   * drawing wins. It is given a copy whose single bonds are plain (see {@link #inchiInput}), so
+   * tetrahedral stereo comes from the stereo elements, as in the SMILES. Double-bond configurations
+   * are still read from the 2D coordinates; the library ignores wavy bonds, ChemDraw's mark for
+   * "either E or Z", so a double bond with a wavy bond at one of its atoms is passed as
+   * unspecified.
    *
    * <p>Around a conjugated macrocycle the InChI library also reads a configuration for the single
    * bonds that join one ring to the next, as if they were double bonds. That configuration comes
@@ -78,16 +82,7 @@ public class ChemicalUtils {
    * @throws CDKException If InChI generation encounters an error or warning
    */
   public static InChIGenerator getInChI(IAtomContainer atomContainer) throws CDKException {
-    atomContainer = withWavyDoubleBondsUnspecified(atomContainer);
-    StringBuilder options = new StringBuilder();
-    InchiFlag[] opts = new InchiFlag[] {InchiFlag.Polymers, InchiFlag.NPZz};
-    for (InchiFlag opt : opts) {
-      options.append(" ").append(opt);
-    }
-    InChIGenerator gen =
-        // true is InChIGeneratorFactory's default for ignoreAromaticBonds (its getter is
-        // deprecated)
-        new MacrocycleBondStereo.Generator(atomContainer, options.toString(), true);
+    InChIGenerator gen = inchiGenerator(atomContainer);
     InchiStatus status = gen.getStatus();
     if (status == InchiStatus.WARNING) {
       // InChI generated, but with warning message
@@ -162,27 +157,84 @@ public class ChemicalUtils {
   }
 
   /**
-   * Returns a copy whose double bonds with a wavy bond at either atom are marked {@link
-   * IBond.Stereo#E_OR_Z}, or the container itself when it has none.
+   * Returns the InChI generated as {@link #getInChI} generates it, or {@code null} where {@code
+   * getInChI} would fail. Nothing is logged.
    */
-  private static IAtomContainer withWavyDoubleBondsUnspecified(IAtomContainer atomContainer) {
-    List<Integer> unspecified = new ArrayList<>();
-    for (IBond bond : atomContainer.bonds()) {
-      if (bond.getOrder() == IBond.Order.DOUBLE && hasWavyNeighbour(atomContainer, bond)) {
-        unspecified.add(atomContainer.indexOf(bond));
-      }
+  static String inchiOrNull(IAtomContainer atomContainer) {
+    try {
+      InChIGenerator gen = inchiGenerator(atomContainer);
+      InchiStatus status = gen.getStatus();
+      return status == InchiStatus.SUCCESS || status == InchiStatus.WARNING ? gen.getInchi() : null;
+    } catch (CDKException | RuntimeException e) {
+      return null;
     }
-    if (unspecified.isEmpty()) {
-      return atomContainer;
+  }
+
+  private static InChIGenerator inchiGenerator(IAtomContainer atomContainer) throws CDKException {
+    StringBuilder options = new StringBuilder();
+    InchiFlag[] opts = new InchiFlag[] {InchiFlag.Polymers, InchiFlag.NPZz};
+    for (InchiFlag opt : opts) {
+      options.append(" ").append(opt);
     }
+    // true is InChIGeneratorFactory's default for ignoreAromaticBonds (its getter is deprecated)
+    return new MacrocycleBondStereo.Generator(inchiInput(atomContainer), options.toString(), true);
+  }
+
+  /**
+   * Returns the structure the InChI is generated from: a copy whose single bonds are drawn plain,
+   * so the InChI library takes tetrahedral stereo from the stereo elements. Bonds at the terminal
+   * atoms of an allene keep their wedges: with 2D coordinates present the library ignores the
+   * allene's stereo element and reads the wedge, also for a centre at the wedge's other end. A
+   * double bond with a wavy bond at either atom is marked {@link IBond.Stereo#E_OR_Z}. When every
+   * atom has 2D coordinates, the 3D ones are removed: ChemDraw stores 3D positions for some
+   * drawings, and the library would read tetrahedral stereo from them where the drawing and the
+   * stereo elements define none, or leave undefined a centre whose stored 3D is nearly flat.
+   * Fragments that carry only 3D coordinates are still read from those coordinates.
+   */
+  private static IAtomContainer inchiInput(IAtomContainer atomContainer) {
     IAtomContainer copy;
     try {
       copy = atomContainer.clone();
     } catch (CloneNotSupportedException e) {
       throw new IllegalStateException("Could not copy the structure for InChI generation", e);
     }
-    unspecified.forEach(index -> copy.getBond(index).setStereo(IBond.Stereo.E_OR_Z));
+    Set<IAtom> alleneEnds = new HashSet<>();
+    for (IStereoElement<?, ?> element : copy.stereoElements()) {
+      if (element instanceof ExtendedTetrahedral allene) {
+        Collections.addAll(alleneEnds, allene.findTerminalAtoms(copy));
+      }
+    }
+    List<IBond> eitherEOrZ = new ArrayList<>();
+    for (IBond bond : copy.bonds()) {
+      if (bond.getOrder() == IBond.Order.DOUBLE && hasWavyNeighbour(copy, bond)) {
+        eitherEOrZ.add(bond);
+      }
+    }
+    for (IBond bond : copy.bonds()) {
+      // only single bonds: CDK keeps E_OR_Z in a double bond's display
+      if (bond.getOrder() == IBond.Order.SINGLE
+          && !alleneEnds.contains(bond.getBegin())
+          && !alleneEnds.contains(bond.getEnd())) {
+        bond.setDisplay(IBond.Display.Solid);
+      }
+    }
+    eitherEOrZ.forEach(bond -> bond.setStereo(IBond.Stereo.E_OR_Z));
+    if (has2dCoordinates(copy)) {
+      // the library prefers 3D coordinates and would read tetrahedral stereo from them
+      for (IAtom atom : copy.atoms()) {
+        atom.setPoint3d(null);
+      }
+    }
     return copy;
+  }
+
+  private static boolean has2dCoordinates(IAtomContainer atomContainer) {
+    for (IAtom atom : atomContainer.atoms()) {
+      if (atom.getPoint2d() == null) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static boolean hasWavyNeighbour(IAtomContainer atomContainer, IBond doubleBond) {

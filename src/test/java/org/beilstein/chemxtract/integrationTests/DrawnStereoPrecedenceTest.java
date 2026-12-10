@@ -32,6 +32,7 @@ import org.beilstein.chemxtract.cdx.CDFragment;
 import org.beilstein.chemxtract.cdx.CDPage;
 import org.beilstein.chemxtract.cdx.CDVisitor;
 import org.beilstein.chemxtract.cdx.datatypes.CDBondDisplay;
+import org.beilstein.chemxtract.cdx.reader.CDXMLReader;
 import org.beilstein.chemxtract.cdx.reader.CDXReader;
 import org.beilstein.chemxtract.model.BCXSubstance;
 import org.beilstein.chemxtract.model.BCXSubstanceInfo;
@@ -132,6 +133,45 @@ class DrawnStereoPrecedenceTest {
         .as("the anomeric carbon with the wavy bond stays undefined, as in the SMILES")
         .isEqualTo(
             "InChI=1S/C6H12O6/c7-1-2(8)5-3(9)4(10)6(11)12-5/h2-11H,1H2/t2-,3-,4-,5+,6?/m1/s1");
+  }
+
+  /**
+   * The InChI library reads wedges itself. A wavy bond drawn to a wedged centre voids that centre
+   * in the SMILES; the InChI must not read it from the wedge either.
+   */
+  @Test
+  void wavyBondEndingAtAWedgedCentreVoidsItInTheInchi() throws Exception {
+    InputStream in =
+        DrawnStereoPrecedenceTest.class.getResourceAsStream(
+            "/cheminf/bugs/wavy-ends-at-wedged-centre.cdxml");
+    assertThat(in).as("fixture must be on the classpath").isNotNull();
+    CDDocument document = CDXMLReader.readDocument(in);
+    assertThat(document).as("document must parse").isNotNull();
+
+    List<BCXSubstance> substances = substances(document);
+
+    assertThat(substances).as("one structure").hasSize(1);
+    assertThat(substances.getFirst().getInchi())
+        .as("no configuration at the centre, as in the SMILES")
+        .isEqualTo("InChI=1S/CHBrClF/c2-1(3)4/h1H");
+  }
+
+  /**
+   * An adamantyl group drawn in perspective has wedges at its bridgeheads. CDK makes no stereo
+   * element there, and the InChI no longer reads a partial configuration from those wedges.
+   */
+  @Test
+  void perspectiveWedgesOnAnAdamantaneGiveNoInchiStereo() throws Exception {
+    List<BCXSubstance> adamantyl =
+        substances(document("/cheminf/bugs/m23047759-i14.cdx")).stream()
+            .filter(s -> s.getInchi().startsWith("InChI=1S/C26H36O5/"))
+            .toList();
+
+    assertThat(adamantyl).as("one adamantyl malonate").hasSize(1);
+    assertThat(adamantyl.getFirst().getInchi())
+        .as("no configuration the drawing does not define")
+        .isEqualTo(
+            "InChI=1S/C26H36O5/c1-4-30-24(27)23(25(28)31-5-2)22(20-6-8-21(29-3)9-7-20)16-26-13-17-10-18(14-26)12-19(11-17)15-26/h6-9,17-19,22-23H,4-5,10-16H2,1-3H3");
   }
 
   private List<String> inchiKeys(String resource) throws Exception {

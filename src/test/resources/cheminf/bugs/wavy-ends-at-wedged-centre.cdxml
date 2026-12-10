@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<CDXML CreationProgram="hand-written probe" BondLength="14.4"><page id="900"><fragment id="800">
+<n id="1" p="100 100"/>
+<n id="2" p="100 85.6" Element="9" NumHydrogens="0"/>
+<n id="3" p="87.5 107.2" Element="17" NumHydrogens="0"/>
+<n id="4" p="112.5 107.2" Element="35" NumHydrogens="0"/>
+<b id="100" B="1" E="2" Display="WedgeBegin"/>
+<b id="101" B="3" E="1" Display="Wavy"/>
+<b id="102" B="1" E="4"/>
+</fragment></page></CDXML>
