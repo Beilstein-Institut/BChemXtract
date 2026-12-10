@@ -185,8 +185,11 @@ public class ChemicalUtils {
    * so the InChI library takes tetrahedral stereo from the stereo elements. Bonds at the terminal
    * atoms of an allene keep their wedges: with 2D coordinates present the library ignores the
    * allene's stereo element and reads the wedge, also for a centre at the wedge's other end. A
-   * double bond with a wavy bond at either atom is marked {@link IBond.Stereo#E_OR_Z}. Fragments
-   * that carry only 3D coordinates are still read from those coordinates.
+   * double bond with a wavy bond at either atom is marked {@link IBond.Stereo#E_OR_Z}. When every
+   * atom has 2D coordinates, the 3D ones are removed: ChemDraw stores 3D positions for some
+   * drawings, and the library would read tetrahedral stereo from them where the drawing and the
+   * stereo elements define none, or leave undefined a centre whose stored 3D is nearly flat.
+   * Fragments that carry only 3D coordinates are still read from those coordinates.
    */
   private static IAtomContainer inchiInput(IAtomContainer atomContainer) {
     IAtomContainer copy;
@@ -216,7 +219,22 @@ public class ChemicalUtils {
       }
     }
     eitherEOrZ.forEach(bond -> bond.setStereo(IBond.Stereo.E_OR_Z));
+    if (has2dCoordinates(copy)) {
+      // the library prefers 3D coordinates and would read tetrahedral stereo from them
+      for (IAtom atom : copy.atoms()) {
+        atom.setPoint3d(null);
+      }
+    }
     return copy;
+  }
+
+  private static boolean has2dCoordinates(IAtomContainer atomContainer) {
+    for (IAtom atom : atomContainer.atoms()) {
+      if (atom.getPoint2d() == null) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static boolean hasWavyNeighbour(IAtomContainer atomContainer, IBond doubleBond) {
