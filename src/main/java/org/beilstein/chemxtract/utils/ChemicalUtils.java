@@ -82,16 +82,7 @@ public class ChemicalUtils {
    * @throws CDKException If InChI generation encounters an error or warning
    */
   public static InChIGenerator getInChI(IAtomContainer atomContainer) throws CDKException {
-    atomContainer = inchiInput(atomContainer);
-    StringBuilder options = new StringBuilder();
-    InchiFlag[] opts = new InchiFlag[] {InchiFlag.Polymers, InchiFlag.NPZz};
-    for (InchiFlag opt : opts) {
-      options.append(" ").append(opt);
-    }
-    InChIGenerator gen =
-        // true is InChIGeneratorFactory's default for ignoreAromaticBonds (its getter is
-        // deprecated)
-        new MacrocycleBondStereo.Generator(atomContainer, options.toString(), true);
+    InChIGenerator gen = inchiGenerator(atomContainer);
     InchiStatus status = gen.getStatus();
     if (status == InchiStatus.WARNING) {
       // InChI generated, but with warning message
@@ -166,13 +157,36 @@ public class ChemicalUtils {
   }
 
   /**
+   * Returns the InChI generated as {@link #getInChI} generates it, or {@code null} where {@code
+   * getInChI} would fail. Nothing is logged.
+   */
+  static String inchiOrNull(IAtomContainer atomContainer) {
+    try {
+      InChIGenerator gen = inchiGenerator(atomContainer);
+      InchiStatus status = gen.getStatus();
+      return status == InchiStatus.SUCCESS || status == InchiStatus.WARNING ? gen.getInchi() : null;
+    } catch (CDKException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  private static InChIGenerator inchiGenerator(IAtomContainer atomContainer) throws CDKException {
+    StringBuilder options = new StringBuilder();
+    InchiFlag[] opts = new InchiFlag[] {InchiFlag.Polymers, InchiFlag.NPZz};
+    for (InchiFlag opt : opts) {
+      options.append(" ").append(opt);
+    }
+    // true is InChIGeneratorFactory's default for ignoreAromaticBonds (its getter is deprecated)
+    return new MacrocycleBondStereo.Generator(inchiInput(atomContainer), options.toString(), true);
+  }
+
+  /**
    * Returns the structure the InChI is generated from: a copy whose single bonds are drawn plain,
    * so the InChI library takes tetrahedral stereo from the stereo elements. Bonds at the terminal
    * atoms of an allene keep their wedges: with 2D coordinates present the library ignores the
-   * allene's stereo element and reads the wedge. So do wedges at a centre CDK dropped and the CIP
-   * labeller could not rank (see {@link StereoHandler#INCHI_READS_WEDGES}). A double bond with a
-   * wavy bond at either atom is marked {@link IBond.Stereo#E_OR_Z}. Fragments that carry only 3D
-   * coordinates are still read from those coordinates.
+   * allene's stereo element and reads the wedge, also for a centre at the wedge's other end. A
+   * double bond with a wavy bond at either atom is marked {@link IBond.Stereo#E_OR_Z}. Fragments
+   * that carry only 3D coordinates are still read from those coordinates.
    */
   private static IAtomContainer inchiInput(IAtomContainer atomContainer) {
     IAtomContainer copy;
@@ -194,12 +208,8 @@ public class ChemicalUtils {
       }
     }
     for (IBond bond : copy.bonds()) {
-      IAtom narrow = StereoHandler.narrowEnd(bond);
-      boolean unranked =
-          narrow != null && narrow.getProperty(StereoHandler.INCHI_READS_WEDGES) != null;
       // only single bonds: CDK keeps E_OR_Z in a double bond's display
       if (bond.getOrder() == IBond.Order.SINGLE
-          && !unranked
           && !alleneEnds.contains(bond.getBegin())
           && !alleneEnds.contains(bond.getEnd())) {
         bond.setDisplay(IBond.Display.Solid);

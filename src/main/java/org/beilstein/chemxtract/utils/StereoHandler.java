@@ -47,6 +47,8 @@ import org.openscience.cdk.interfaces.ITetrahedralChirality;
 import org.openscience.cdk.stereo.Projection;
 import org.openscience.cdk.stereo.StereoElementFactory;
 import org.openscience.cdk.stereo.TetrahedralChirality;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Utility class for setting stereochemistry in CDK {@link IAtomContainer} objects.
@@ -57,17 +59,13 @@ import org.openscience.cdk.stereo.TetrahedralChirality;
  */
 public class StereoHandler {
 
+  private static final Logger LOGGER = LoggerFactory.getLogger(StereoHandler.class);
+
   /** Spread of z, in ChemDraw points, below which 3D coordinates count as flat. */
   private static final double FLAT_Z_TOLERANCE = 0.01;
 
   /** CIP descriptors of a tetrahedral stereocentre, including pseudo-asymmetric ones. */
   private static final Set<String> RANKED = Set.of("R", "S", "r", "s");
-
-  /**
-   * Atom property marking a wedged centre that CDK's symmetry check dropped and the CIP labeller
-   * could not rank; the InChI is generated with the wedges at it.
-   */
-  static final String INCHI_READS_WEDGES = "org.beilstein.chemxtract.inchiReadsWedges";
 
   private StereoHandler() {
     // utility class, prevent instantiation
@@ -125,9 +123,10 @@ public class StereoHandler {
    * labeller, ranking all centres together, gives it R, S, r or s, and it is not a bridgehead of a
    * small cage, where wedges show perspective.
    *
-   * <p>A centre the labeller cannot rank is marked {@link #INCHI_READS_WEDGES}, so the InChI
-   * library judges its wedges itself: the labeller gives no descriptor to some ring stereo the
-   * InChI encodes, such as the cis-fused glycolurils of a cucurbituril-type host.
+   * <p>A centre the labeller cannot rank is kept when the InChI depends on it (see {@link
+   * #inchiStereocentres}): the labeller gives no descriptor to some ring stereo the InChI encodes,
+   * such as the cis-fused glycolurils of a cucurbituril-type host, nor to a centre whose ranking
+   * runs out of its work budget.
    *
    * @param atomContainer the {@link IAtomContainer} being perceived
    * @param elements the stereo elements found so far; recovered centres are added to it
@@ -174,20 +173,80 @@ public class StereoHandler {
     List<IStereoElement> all = new ArrayList<>(elements);
     all.addAll(recovered);
     Map<IAtom, String> labels = cipLabels(atomContainer, all);
+    List<ITetrahedralChirality> unranked = new ArrayList<>();
     for (ITetrahedralChirality chirality : recovered) {
       if (RANKED.contains(labels.getOrDefault(chirality.getChiralAtom(), ""))) {
         elements.add(chirality);
       } else {
-        chirality.getChiralAtom().setProperty(INCHI_READS_WEDGES, Boolean.TRUE);
+        unranked.add(chirality);
       }
     }
+    elements.addAll(inchiStereocentres(atomContainer, elements, unranked));
+  }
+
+  /**
+   * Returns the centres among {@code unranked} the InChI depends on: leaving one of them out
+   * changes the InChI, which then marks the centre undefined or drops a configuration that rests on
+   * it. A centre with two identical substituents, such as a gem-dimethyl carbon, leaves it
+   * unchanged. The centres left out are those the InChI ignores, so dropping them together leaves
+   * it unchanged as well, and the SMILES and the InChI carry the same centres.
+   *
+   * <p>No centre is kept when the InChI cannot be generated, for example while the fragment still
+   * holds R groups, or when the fragment exceeds {@link Definitions#MAX_ATOM_COUNT} atoms and is
+   * dropped later anyway. The container's own stereo elements are restored afterwards.
+   *
+   * @param atomContainer the {@link IAtomContainer} holding the centres
+   * @param elements the stereo elements kept so far
+   * @param unranked the centres the CIP labeller gave no descriptor
+   * @return the centres to keep
+   */
+  private static List<ITetrahedralChirality> inchiStereocentres(
+      IAtomContainer atomContainer,
+      List<IStereoElement> elements,
+      List<ITetrahedralChirality> unranked) {
+    if (unranked.isEmpty() || atomContainer.getAtomCount() > Definitions.MAX_ATOM_COUNT) {
+      return List.of();
+    }
+    List<IStereoElement> saved = new ArrayList<>();
+    atomContainer.stereoElements().forEach(saved::add);
+    try {
+      String reference = inchiWith(atomContainer, elements, unranked, null);
+      if (reference == null) {
+        LOGGER.debug("No InChI for the fragment, {} unranked centres dropped", unranked.size());
+        return List.of();
+      }
+      List<ITetrahedralChirality> kept = new ArrayList<>();
+      for (ITetrahedralChirality chirality : unranked) {
+        String without = inchiWith(atomContainer, elements, unranked, chirality);
+        if (without != null && !without.equals(reference)) {
+          kept.add(chirality);
+        }
+      }
+      return kept;
+    } finally {
+      atomContainer.setStereoElements(saved);
+    }
+  }
+
+  /**
+   * The InChI with {@code elements} and {@code unranked} as stereo elements, except {@code left}.
+   */
+  private static String inchiWith(
+      IAtomContainer atomContainer,
+      List<IStereoElement> elements,
+      List<ITetrahedralChirality> unranked,
+      ITetrahedralChirality left) {
+    List<IStereoElement> all = new ArrayList<>(elements);
+    unranked.stream().filter(chirality -> chirality != left).forEach(all::add);
+    atomContainer.setStereoElements(all);
+    return ChemicalUtils.inchiOrNull(atomContainer);
   }
 
   /**
    * The atom at the narrow end of a wedged or hashed-wedged bond, or {@code null} for any other
    * bond.
    */
-  static IAtom narrowEnd(IBond bond) {
+  private static IAtom narrowEnd(IBond bond) {
     return switch (bond.getDisplay()) {
       case WedgeBegin, WedgedHashBegin -> bond.getBegin();
       case WedgeEnd, WedgedHashEnd -> bond.getEnd();
