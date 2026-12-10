@@ -57,6 +57,34 @@ import org.openscience.cdk.sgroup.SgroupType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/*
+ * The labelling loop in this class is adapted from com.simolecule.centres.Labeller (centres 1.5):
+ *
+ * Copyright (c) 2020 John Mayfield
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
 /**
  * Assigns CIP descriptors like {@link CdkLabeller#label(IAtomContainer)}, with a work budget per
  * stereo element.
@@ -69,9 +97,7 @@ import org.slf4j.LoggerFactory;
  * not depend on the machine, so the result is deterministic.
  *
  * <p>The labelling loop below follows {@code com.simolecule.centres.Labeller} from centres 1.5,
- * Copyright (c) 2020 John Mayfield, under the BSD 2-Clause License: redistribution and use in
- * source and binary forms, with or without modification, are permitted provided that the conditions
- * of that license are met; the software is provided "as is" without any warranty.
+ * used under the BSD 2-Clause License; its notice is reproduced in the comment above this class.
  */
 final class BudgetedCipLabeller {
 
