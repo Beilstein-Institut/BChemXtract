@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import javax.vecmath.Point2d;
 import org.beilstein.chemxtract.cdx.CDAtom;
 import org.beilstein.chemxtract.cdx.CDBond;
 import org.beilstein.chemxtract.cdx.datatypes.CDAtomCIPType;
@@ -39,11 +40,15 @@ import org.beilstein.chemxtract.cdx.datatypes.CDColor;
 import org.beilstein.chemxtract.cheminf.SugarProjectionDetector;
 import org.openscience.cdk.CDKConstants;
 import org.openscience.cdk.geometry.GeometryUtil;
+import org.openscience.cdk.graph.Cycles;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IBond;
+import org.openscience.cdk.interfaces.IDoubleBondStereochemistry;
+import org.openscience.cdk.interfaces.IDoubleBondStereochemistry.Conformation;
 import org.openscience.cdk.interfaces.IStereoElement;
 import org.openscience.cdk.interfaces.ITetrahedralChirality;
+import org.openscience.cdk.stereo.DoubleBondStereochemistry;
 import org.openscience.cdk.stereo.Projection;
 import org.openscience.cdk.stereo.StereoElementFactory;
 import org.openscience.cdk.stereo.TetrahedralChirality;
@@ -78,7 +83,9 @@ public class StereoHandler {
    * <p>Stereo is perceived from wedges, from chair, Haworth and Fischer projections, and, where the
    * drawing leaves an atom undefined, from the CIP label ChemDraw stored on it. An atom with a wavy
    * bond gets no tetrahedral stereo. A wedged centre that CDK's symmetry check rejects is kept when
-   * the CIP labeller ranks it, except at the bridgehead of a small cage.
+   * the CIP labeller ranks it, except at the bridgehead of a small cage. A drawn double bond that
+   * the check rejects is kept when the InChI counts it as stereo (see {@link
+   * #recoverSymmetryRejectedDoubleBonds}).
    *
    * @param atomContainer the {@link IAtomContainer} to set stereochemistry on
    * @param bondMap mapping of {@link CDBond} to {@link IBond} used to read the drawn bond styles
@@ -113,6 +120,7 @@ public class StereoHandler {
     Set<IAtom> skip = new HashSet<>(highlighted);
     skip.addAll(atomsAtWavyBonds(bondMap));
     recoverSymmetryRejectedCentres(atomContainer, elements, projections, skip);
+    recoverSymmetryRejectedDoubleBonds(atomContainer, elements);
     elements.forEach(atomContainer::addStereoElement);
   }
 
@@ -240,6 +248,193 @@ public class StereoHandler {
     unranked.stream().filter(chirality -> chirality != left).forEach(all::add);
     atomContainer.setStereoElements(all);
     return ChemicalUtils.inchiOrNull(atomContainer);
+  }
+
+  /**
+   * Adds the drawn double bonds CDK's symmetry check rejected. The factory checks symmetry for
+   * every double bond, also when told not to, and rejects one whose end carries two
+   * constitutionally equal arms that differ only through a stereo element elsewhere: the exocyclic
+   * C=C of a 9-alkylidene-10-aryl-9,10-dihydroanthracene, or an oxime C=N on a ring with a
+   * stereocentre opposite. The InChI library reads such a bond from the 2D coordinates and gives it
+   * a /b entry, and without the element the SMILES has no configuration for it.
+   *
+   * <p>A candidate is a double bond that has no stereo element, lies in no ring of up to seven
+   * atoms, carries one or two substituents at each end, none of them wavy, and has both reference
+   * substituents off the bond's axis. Its configuration comes from the drawing. It is kept when two
+   * InChIs agree: the InChI from the coordinates must stay the same with it, so the bond changes
+   * the SMILES only, and the InChI without coordinates, which reads stereo from the elements alone,
+   * must change without it, so the InChI counts the bond as stereo.
+   *
+   * @param atomContainer the {@link IAtomContainer} being perceived
+   * @param elements the stereo elements found so far; recovered double bonds are added to it
+   */
+  private static void recoverSymmetryRejectedDoubleBonds(
+      IAtomContainer atomContainer, List<IStereoElement> elements) {
+    if (!GeometryUtil.has2DCoordinates(atomContainer)
+        || GeometryUtil.has3DCoordinates(atomContainer)
+        || atomContainer.getAtomCount() > Definitions.MAX_ATOM_COUNT) {
+      return;
+    }
+    Set<Object> settled =
+        elements.stream().map(IStereoElement::getFocus).collect(Collectors.toSet());
+    List<IDoubleBondStereochemistry> candidates = new ArrayList<>();
+    for (IBond bond : atomContainer.bonds()) {
+      if (bond.getOrder() == IBond.Order.DOUBLE && !settled.contains(bond)) {
+        IDoubleBondStereochemistry drawn = drawnDoubleBond(atomContainer, bond);
+        if (drawn != null) {
+          candidates.add(drawn);
+        }
+      }
+    }
+    if (candidates.isEmpty()) {
+      return;
+    }
+    List<IStereoElement> saved = new ArrayList<>();
+    atomContainer.stereoElements().forEach(saved::add);
+    try {
+      List<IDoubleBondStereochemistry> neutral = inchiNeutral(atomContainer, elements, candidates);
+      elements.addAll(inchiDoubleBonds(atomContainer, elements, neutral));
+    } finally {
+      atomContainer.setStereoElements(saved);
+    }
+  }
+
+  /**
+   * The configuration the drawing gives {@code bond}, or {@code null} when the bond is no candidate
+   * (see {@link #recoverSymmetryRejectedDoubleBonds}).
+   */
+  private static IDoubleBondStereochemistry drawnDoubleBond(
+      IAtomContainer atomContainer, IBond bond) {
+    if (bond.getStereo() == IBond.Stereo.E_OR_Z
+        || bond.getDisplay() == IBond.Display.Crossed
+        || Cycles.smallRingSize(bond, 7) != 0) {
+      return null;
+    }
+    IAtom begin = bond.getBegin();
+    IAtom end = bond.getEnd();
+    IBond beginSubstituent = referenceSubstituent(atomContainer, begin, bond);
+    IBond endSubstituent = referenceSubstituent(atomContainer, end, bond);
+    if (beginSubstituent == null || endSubstituent == null) {
+      return null;
+    }
+    int beginSide = side(begin, end, beginSubstituent.getOther(begin));
+    int endSide = side(begin, end, endSubstituent.getOther(end));
+    if (beginSide == 0 || endSide == 0) {
+      return null;
+    }
+    return new DoubleBondStereochemistry(
+        bond,
+        new IBond[] {beginSubstituent, endSubstituent},
+        beginSide == endSide ? Conformation.TOGETHER : Conformation.OPPOSITE);
+  }
+
+  /**
+   * The first bond at {@code atom} other than {@code doubleBond}, or {@code null} when the atom has
+   * no substituent or more than two, another double bond, or a wavy bond.
+   */
+  private static IBond referenceSubstituent(
+      IAtomContainer atomContainer, IAtom atom, IBond doubleBond) {
+    List<IBond> bonds = atomContainer.getConnectedBondsList(atom);
+    if (bonds.size() < 2 || bonds.size() > 3) {
+      return null;
+    }
+    IBond reference = null;
+    for (IBond bond : bonds) {
+      if (bond.getDisplay() == IBond.Display.Wavy) {
+        return null;
+      }
+      if (bond != doubleBond) {
+        if (bond.getOrder() != IBond.Order.SINGLE) {
+          return null;
+        }
+        if (reference == null) {
+          reference = bond;
+        }
+      }
+    }
+    return reference;
+  }
+
+  /** The side of the line from {@code from} to {@code to} that {@code atom} lies on: 1, -1 or 0. */
+  private static int side(IAtom from, IAtom to, IAtom atom) {
+    Point2d a = from.getPoint2d();
+    Point2d b = to.getPoint2d();
+    Point2d p = atom.getPoint2d();
+    double cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    return Math.abs(cross) < 1e-6 ? 0 : (int) Math.signum(cross);
+  }
+
+  /**
+   * The candidates that leave the InChI from the coordinates unchanged, alone and together, or none
+   * when that InChI cannot be generated.
+   */
+  private static List<IDoubleBondStereochemistry> inchiNeutral(
+      IAtomContainer atomContainer,
+      List<IStereoElement> elements,
+      List<IDoubleBondStereochemistry> candidates) {
+    atomContainer.setStereoElements(new ArrayList<>(elements));
+    String reference = ChemicalUtils.inchiOrNull(atomContainer);
+    if (reference == null) {
+      return List.of();
+    }
+    List<IDoubleBondStereochemistry> neutral = new ArrayList<>();
+    for (IDoubleBondStereochemistry candidate : candidates) {
+      List<IStereoElement> with = new ArrayList<>(elements);
+      with.add(candidate);
+      atomContainer.setStereoElements(with);
+      if (reference.equals(ChemicalUtils.inchiOrNull(atomContainer))) {
+        neutral.add(candidate);
+      }
+    }
+    if (neutral.size() > 1) {
+      List<IStereoElement> with = new ArrayList<>(elements);
+      with.addAll(neutral);
+      atomContainer.setStereoElements(with);
+      if (!reference.equals(ChemicalUtils.inchiOrNull(atomContainer))) {
+        return List.of();
+      }
+    }
+    return neutral;
+  }
+
+  /**
+   * The candidates the InChI without coordinates depends on: leaving one out changes it. The 2D
+   * positions are removed while it is generated and restored afterwards.
+   */
+  private static List<IDoubleBondStereochemistry> inchiDoubleBonds(
+      IAtomContainer atomContainer,
+      List<IStereoElement> elements,
+      List<IDoubleBondStereochemistry> candidates) {
+    if (candidates.isEmpty()) {
+      return List.of();
+    }
+    Map<IAtom, Point2d> positions = new HashMap<>();
+    for (IAtom atom : atomContainer.atoms()) {
+      positions.put(atom, atom.getPoint2d());
+      atom.setPoint2d(null);
+    }
+    try {
+      List<IStereoElement> all = new ArrayList<>(elements);
+      all.addAll(candidates);
+      atomContainer.setStereoElements(all);
+      String reference = ChemicalUtils.inchiOrNull(atomContainer);
+      if (reference == null) {
+        return List.of();
+      }
+      List<IDoubleBondStereochemistry> kept = new ArrayList<>();
+      for (IDoubleBondStereochemistry candidate : candidates) {
+        List<IStereoElement> without = new ArrayList<>(all);
+        without.remove(candidate);
+        atomContainer.setStereoElements(without);
+        String inchi = ChemicalUtils.inchiOrNull(atomContainer);
+        if (inchi != null && !inchi.equals(reference)) {
+          kept.add(candidate);
+        }
+      }
+      return kept;
+    } finally {
+      positions.forEach(IAtom::setPoint2d);
+    }
   }
 
   /**
