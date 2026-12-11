@@ -769,6 +769,10 @@ public class StereoHandler {
    * together as the only stereo elements in the container; r and s need their partner centres
    * present. The container's own stereo elements and CIP properties are restored afterwards.
    *
+   * <p>Centres whose mirror image is the same molecule ({@link MirrorSymmetry}) cannot have a
+   * descriptor and are not ranked: proving that tie by the sequence rules can take minutes on
+   * symmetric macrocycles.
+   *
    * @param atomContainer the {@link IAtomContainer} holding the centres
    * @param elements the stereo elements to rank
    * @return the descriptor of each labelled atom
@@ -779,7 +783,10 @@ public class StereoHandler {
     atomContainer.stereoElements().forEach(saved::add);
     atomContainer.setStereoElements(new ArrayList<>(elements));
     try {
-      BudgetedCipLabeller.label(atomContainer);
+      BudgetedCipLabeller.label(
+          atomContainer,
+          BudgetedCipLabeller.BUDGET,
+          MirrorSymmetry.superimposableCentres(atomContainer, elements));
       Map<IAtom, String> labels = new HashMap<>();
       for (IAtom atom : atomContainer.atoms()) {
         Object descriptor = atom.getProperty(CDKConstants.CIP_DESCRIPTOR);
