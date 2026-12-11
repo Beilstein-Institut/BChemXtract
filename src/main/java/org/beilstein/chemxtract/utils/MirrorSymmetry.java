@@ -106,6 +106,7 @@ final class MirrorSymmetry {
             .apply(copy);
       } catch (CDKException e) {
         // Kekulé bonds only: fewer automorphisms, so fewer centres found, never a wrong one
+        LOGGER.debug("Mirror test without aromaticity: {}", e.getMessage());
       }
 
       AtomMatcher sameClass =
@@ -151,12 +152,13 @@ final class MirrorSymmetry {
       for (int i = 0; i < 4; i++) {
         mapped[i] = map[centre.ligands[i]];
       }
-      Boolean even = image.isEvenPermutationOf(mapped);
-      if (even == null) {
+      int parity = image.parityOf(mapped);
+      if (parity < 0) {
         return false;
       }
-      boolean clockwise = centre.clockwise ^ (centre.focus == flipped);
-      if ((clockwise == image.clockwise) != even) {
+      boolean clockwise = centre.clockwise ^ centre.focus == flipped;
+      boolean sameSense = clockwise == image.clockwise;
+      if (sameSense != (parity == 0)) {
         return false;
       }
     }
@@ -196,8 +198,11 @@ final class MirrorSymmetry {
       return false;
     }
 
-    /** Parity of {@code order} against this centre's ligands, or null if they differ as sets. */
-    Boolean isEvenPermutationOf(int[] order) {
+    /**
+     * Parity of {@code order} against this centre's ligands: 0 even, 1 odd, -1 if they differ as
+     * sets.
+     */
+    int parityOf(int[] order) {
       int[] perm = new int[4];
       for (int i = 0; i < 4; i++) {
         perm[i] = -1;
@@ -207,7 +212,7 @@ final class MirrorSymmetry {
           }
         }
         if (perm[i] < 0) {
-          return null;
+          return -1;
         }
       }
       int inversions = 0;
@@ -218,7 +223,7 @@ final class MirrorSymmetry {
           }
         }
       }
-      return inversions % 2 == 0;
+      return inversions % 2;
     }
   }
 }
