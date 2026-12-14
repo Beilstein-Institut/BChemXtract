@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.openscience.cdk.aromaticity.Aromaticity;
-import org.openscience.cdk.aromaticity.ElectronDonation;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.graph.Cycles;
 import org.openscience.cdk.graph.GraphUtil;
@@ -111,7 +110,7 @@ final class MirrorSymmetry {
       IAtomContainer copy = mol.clone();
       copy.setStereoElements(new ArrayList<>()); // the search below checks stereo itself
       try {
-        new Aromaticity(ElectronDonation.daylight(), Cycles.or(Cycles.all(), Cycles.all(6)))
+        new Aromaticity(Aromaticity.Model.Daylight, Cycles.or(Cycles.all(), Cycles.all(6)))
             .apply(copy);
       } catch (CDKException e) {
         // Kekulé bonds only: fewer automorphisms, so fewer centres found, never a wrong one
