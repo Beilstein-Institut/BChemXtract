@@ -346,8 +346,10 @@ public class CDXProperty {
    * @param <T> the type of the referenced objects
    * @param clazz the class of the referenced objects
    * @param refManager the manager resolving object ids
-   * @return the referenced objects in stored order, with {@code null} for each reference 0
-   * @throws IOException if the data is not a whole number of references or a reference is unknown
+   * @return the referenced objects in stored order, with {@code null} for each reference 0, or
+   *     {@code null} if any other reference does not resolve: a gap would read as an implicit
+   *     hydrogen
+   * @throws IOException if the data is not a whole number of references
    */
   public <T> List<T> getDataAsObjectRefArrayKeepingEmpty(Class<T> clazz, RefManager refManager)
       throws IOException {
@@ -357,7 +359,13 @@ public class CDXProperty {
     }
     List<T> array = new ArrayList<>(length / 4);
     for (int i = 0; i < length; i += 4) {
-      array.add(readObjectByRef(clazz, i, refManager));
+      T object = readObjectByRef(clazz, i, refManager);
+      if (object == null && CDXUtils.readInt32(data, i) != 0) {
+        LOGGER.warn(
+            "Dropping a reference list with an unresolved entry at {}", getPositionAsString());
+        return null;
+      }
+      array.add(object);
     }
     return array;
   }

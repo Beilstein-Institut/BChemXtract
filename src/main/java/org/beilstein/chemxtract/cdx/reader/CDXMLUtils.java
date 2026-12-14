@@ -887,14 +887,21 @@ public class CDXMLUtils {
    * @param value the space-separated object ids
    * @param clazz the class of the referenced objects
    * @param refManager the manager resolving object ids
-   * @return the referenced objects in stored order, with {@code null} for each reference 0
-   * @throws IOException if a reference is unknown
+   * @return the referenced objects in stored order, with {@code null} for each reference 0, or
+   *     {@code null} if any other reference does not resolve: a gap would read as an implicit
+   *     hydrogen
+   * @throws IOException if a reference cannot be looked up
    */
   public static <T> List<T> convertStringToObjectRefListKeepingEmpty(
       String value, Class<T> clazz, RefManager refManager) throws IOException {
     List<T> array = new ArrayList<>();
     for (Integer ref : convertStringToIntList(value)) {
-      array.add(refManager.getObjectRef(ref, clazz, CDXMLReader.RIGID));
+      T object = refManager.getObjectRef(ref, clazz, CDXMLReader.RIGID);
+      if (object == null && ref != 0) {
+        LOGGER.warn("Dropping reference list \"{}\" with an unresolved entry", value);
+        return null;
+      }
+      array.add(object);
     }
     return array;
   }
