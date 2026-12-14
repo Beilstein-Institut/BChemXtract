@@ -23,43 +23,84 @@ package org.beilstein.chemxtract.integrationTests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.InputStream;
-import java.util.List;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import org.beilstein.chemxtract.cdx.CDDocument;
-import org.beilstein.chemxtract.cdx.reader.CDXReader;
-import org.beilstein.chemxtract.model.BCXSubstance;
-import org.beilstein.chemxtract.model.BCXSubstanceInfo;
-import org.beilstein.chemxtract.xtractor.SubstanceXtractor;
+import org.beilstein.chemxtract.cdx.CDDocumentUtils;
+import org.beilstein.chemxtract.cdx.reader.CDXMLReader;
+import org.beilstein.chemxtract.converter.FragmentConverter;
 import org.junit.jupiter.api.Test;
+import org.openscience.cdk.inchi.InChIGeneratorFactory;
+import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
+import org.openscience.cdk.smiles.SmilesParser;
 
 /**
- * Centres whose configuration comes from ChemDraw's stored R/S read it from the stored bond
- * ordering, not from a CIP ranking of the centre on its own.
+ * A centre that carries only a ChemDraw R/S label takes the configuration ChemDraw stored as the
+ * centre's bond ordering: seen from the first bond, the others run clockwise, and object 0 stands
+ * for the implicit hydrogen. The fragment is 1-aminoethanol, drawn with plain bonds.
  */
 class StoredBondOrderingStereoTest {
 
-  /**
-   * A cyclic hexasaccharide (BJOC Nokami, m29726331-i1) whose repeating units differ only through
-   * the neighbouring centres. Ranked on its own, a centre can get the opposite priority order from
-   * the one ChemDraw used with all centres present, which inverted it. Where these centres carry a
-   * wedge that CDK's symmetry check rejects, the wedge agrees with the stored bond ordering.
-   */
-  @Test
-  void cyclicOligosaccharideTakesTheStoredConfiguration() throws Exception {
-    InputStream in =
-        StoredBondOrderingStereoTest.class.getResourceAsStream("/cheminf/bugs/m29726331-i1.cdx");
-    assertThat(in).as("fixture must be on the classpath").isNotNull();
-    CDDocument document = CDXReader.readDocument(in);
+  private static String key(String ordering, String label) throws Exception {
+    String cdxml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><CDXML><page id=\"1\"><fragment id=\"2\">"
+            + "<n id=\"10\" p=\"100 100\" Geometry=\"Tetrahedral\" AS=\""
+            + label
+            + "\" BondOrdering=\""
+            + ordering
+            + "\"/>"
+            + "<n id=\"11\" p=\"120 100\"/>"
+            + "<n id=\"12\" p=\"90 115\" Element=\"7\"/>"
+            + "<n id=\"13\" p=\"90 85\" Element=\"8\"/>"
+            + "<b id=\"21\" B=\"10\" E=\"11\"/><b id=\"22\" B=\"10\" E=\"12\"/>"
+            + "<b id=\"23\" B=\"10\" E=\"13\"/>"
+            + "</fragment></page></CDXML>";
+    CDDocument document =
+        CDXMLReader.readDocument(new ByteArrayInputStream(cdxml.getBytes(StandardCharsets.UTF_8)));
     assertThat(document).as("document must parse").isNotNull();
-    List<BCXSubstance> substances =
-        new SubstanceXtractor(SilentChemObjectBuilder.getInstance())
-            .xtractUnique(document, new BCXSubstanceInfo(), false);
+    IAtomContainer molecule =
+        new FragmentConverter(SilentChemObjectBuilder.getInstance())
+            .convert(CDDocumentUtils.getListOfFragments(document).get(0));
+    return InChIGeneratorFactory.getInstance().getInChIGenerator(molecule).getInchiKey();
+  }
 
-    assertThat(substances)
-        .extracting(BCXSubstance::getInchiKey)
-        .as(
-            "the hexasaccharide with every centre as ChemDraw stored it, and the second structure in the file")
-        .containsExactlyInAnyOrder("DQCWMXFWTUGTBJ-CLPVNTSXSA-N", "HOBGMQJDWZBQQV-XCFTYXHVSA-N");
+  private static String key(String smiles) throws Exception {
+    return InChIGeneratorFactory.getInstance()
+        .getInChIGenerator(
+            new SmilesParser(SilentChemObjectBuilder.getInstance()).parseSmiles(smiles))
+        .getInchiKey();
+  }
+
+  @Test
+  void storedOrderingGivesTheConfiguration() throws Exception {
+    // From the methyl: N, H, O clockwise. With H moved next to the methyl that is one swap: '@'.
+    assertThat(key("21 22 0 23", "R"))
+        .as("methyl, amine, implicit H, hydroxyl, clockwise")
+        .isEqualTo(key("C[C@H](N)O"));
+  }
+
+  @Test
+  void swappingTwoEntriesGivesTheMirrorImage() throws Exception {
+    assertThat(key("22 21 0 23", "R")).as("two bonds swapped").isEqualTo(key("C[C@@H](N)O"));
+    assertThat(key("21 0 22 23", "R"))
+        .as("the implicit place moved by one")
+        .isEqualTo(key("C[C@@H](N)O"));
+  }
+
+  @Test
+  void orderingWinsOverTheLabel() throws Exception {
+    // The label only says the centre is defined; the ordering does not depend on CIP ranks, which
+    // change when a substituent is attached elsewhere in the fragment after ChemDraw wrote it.
+    assertThat(key("21 22 0 23", "S"))
+        .as("same ordering, other label")
+        .isEqualTo(key("C[C@H](N)O"));
+  }
+
+  @Test
+  void unlabelledCentreStaysUndefined() throws Exception {
+    assertThat(key("21 22 0 23", "N"))
+        .as("ChemDraw's 'None' label: the stored ordering alone defines nothing")
+        .isEqualTo(key("CC(N)O"));
   }
 }
