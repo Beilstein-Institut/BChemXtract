@@ -705,9 +705,13 @@ public class StereoHandler {
    * Generates tetrahedral chirality stereochemical elements for atoms with defined CIP type.
    *
    * <p>ChemDraw stores the configuration of such a centre as its bond ordering, which is read
-   * directly ({@link #storedConfiguration}); a centre whose mirror image is the same molecule is
-   * left out. Where the ordering does not map onto the container (a neighbour that is a nickname or
-   * fragment node), R/S is turned into a parity instead: the element is labelled with {@link
+   * directly ({@link #storedConfiguration}). A stored centre that is its own mirror image when
+   * taken alone, ignoring the other centres (two constitutionally equal arms), is left out, as the
+   * CIP route below leaves it out too. Some of these are real centres that only the other centres
+   * make stereogenic (cis-decalin, inositol), but in the corpus their stored configuration is
+   * mostly implausible (trans-fused small rings, perspective drawings of small cages), so they are
+   * not taken. Where the ordering does not map onto the container (a neighbour that is a nickname
+   * or fragment node), R/S is turned into a parity instead: the element is labelled with {@link
    * BudgetedCipLabeller} and inverted when that label disagrees with ChemDraw's. A centre the
    * labeller cannot rank, such as one inside a large polycyclic cage, is then left without stereo.
    *
@@ -762,9 +766,13 @@ public class StereoHandler {
    * Returns the configuration ChemDraw stored for a tetrahedral centre as its bond ordering, or
    * {@code null} if the ordering does not map onto the centre's neighbours in the container.
    *
-   * <p>Seen from the first bond, the other three run clockwise in CDK's sense (checked against
-   * wedges on the BJOC corpus: 99% agreement). A {@code null} entry is the implicit hydrogen or
-   * lone pair; its position carries the configuration like any bond's.
+   * <p>Seen from the first bond, the other three run clockwise in CDK's sense. This was checked
+   * against wedge-perceived stereo on centres that also carry a wedge (BJOC sample: 97% to 99.5%
+   * agreement depending on where the implicit ligand sits); on unwedged centres it is ChemDraw's
+   * configuration, with nothing in the drawing to confirm it. A {@code null} entry is the implicit
+   * hydrogen or lone pair; its position carries the configuration like any bond's. Unlike the
+   * ChemDraw label, the ordering stays valid when a substituent is later attached elsewhere in the
+   * fragment (position variation), as it does not depend on CIP priorities.
    *
    * @param atomContainer the container holding the centre
    * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
