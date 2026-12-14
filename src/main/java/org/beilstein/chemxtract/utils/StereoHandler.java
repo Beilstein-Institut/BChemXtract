@@ -708,12 +708,14 @@ public class StereoHandler {
    * directly ({@link #storedConfiguration}). A stored centre that is its own mirror image when
    * taken alone, ignoring the other centres (two constitutionally equal arms), is left out, as the
    * CIP route below leaves it out too. Some of these are real centres that only the other centres
-   * make stereogenic (cis-decalin, inositol), but in the corpus their stored configuration is
-   * mostly implausible (trans-fused small rings, perspective drawings of small cages), so they are
-   * not taken. Where the ordering does not map onto the container (a neighbour that is a nickname
-   * or fragment node), R/S is turned into a parity instead: the element is labelled with {@link
-   * BudgetedCipLabeller} and inverted when that label disagrees with ChemDraw's. A centre the
-   * labeller cannot rank, such as one inside a large polycyclic cage, is then left without stereo.
+   * make stereogenic (cis-decalin, inositol). Taking them was tried on the corpus: most are
+   * bridgeheads of small cages and adamantanes, whose configuration the rings already fix, and of
+   * the ring fusions that could be classified about a third came out impossible (trans-fused three-
+   * and four-membered rings). Leaving them out keeps the behaviour of the CIP route. Where the
+   * ordering does not map onto the container (a neighbour that is a nickname or fragment node), R/S
+   * is turned into a parity instead: the element is labelled with {@link BudgetedCipLabeller} and
+   * inverted when that label disagrees with ChemDraw's. A centre the labeller cannot rank, such as
+   * one inside a large polycyclic cage, is then left without stereo.
    *
    * @param atomContainer the {@link IAtomContainer} containing the atoms
    * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
@@ -780,7 +782,7 @@ public class StereoHandler {
    * @param atom the centre in the container
    * @return the stored configuration, or {@code null}
    */
-  private static TetrahedralChirality storedConfiguration(
+  static TetrahedralChirality storedConfiguration(
       IAtomContainer atomContainer, Map<CDAtom, IAtom> atomMap, CDAtom cdAtom, IAtom atom) {
     List<CDBond> ordering = cdAtom.getBondOrdering();
     if (ordering == null || ordering.size() != 4) {

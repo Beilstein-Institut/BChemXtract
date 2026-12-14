@@ -43,6 +43,10 @@ import org.openscience.cdk.smiles.SmilesParser;
 class StoredBondOrderingStereoTest {
 
   private static String key(String ordering, String label) throws Exception {
+    return key(ordering, label, "");
+  }
+
+  private static String key(String ordering, String label, String extra) throws Exception {
     String cdxml =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><CDXML><page id=\"1\"><fragment id=\"2\">"
             + "<n id=\"10\" p=\"100 100\" Geometry=\"Tetrahedral\" AS=\""
@@ -55,6 +59,7 @@ class StoredBondOrderingStereoTest {
             + "<n id=\"13\" p=\"90 85\" Element=\"8\"/>"
             + "<b id=\"21\" B=\"10\" E=\"11\"/><b id=\"22\" B=\"10\" E=\"12\"/>"
             + "<b id=\"23\" B=\"10\" E=\"13\"/>"
+            + extra
             + "</fragment></page></CDXML>";
     CDDocument document =
         CDXMLReader.readDocument(new ByteArrayInputStream(cdxml.getBytes(StandardCharsets.UTF_8)));
@@ -86,6 +91,23 @@ class StoredBondOrderingStereoTest {
     assertThat(key("21 0 22 23", "R"))
         .as("the implicit place moved by one")
         .isEqualTo(key("C[C@@H](N)O"));
+  }
+
+  @Test
+  void implicitPlaceLastIsReadTheSameWay() throws Exception {
+    // N, H, O clockwise from C equals N, O, H anticlockwise: "21 22 23 0" is the mirror image.
+    assertThat(key("21 22 23 0", "R"))
+        .as("methyl, amine, hydroxyl, implicit H, clockwise")
+        .isEqualTo(key("C[C@@H](N)O"));
+  }
+
+  @Test
+  void drawnHydrogenTakesItsBondsPlace() throws Exception {
+    String hydrogen = "<n id=\"14\" p=\"110 110\" Element=\"1\"/><b id=\"24\" B=\"10\" E=\"14\"/>";
+    assertThat(key("21 22 24 23", "S", hydrogen))
+        .as(
+            "four drawn bonds, the H where the implicit place was; the label S would give the mirror")
+        .isEqualTo(key("C[C@H](N)O"));
   }
 
   @Test
