@@ -882,6 +882,13 @@ public class CDXMLUtils {
    * As {@link #convertStringToObjectRefList(String, Class, RefManager)}, keeping a {@code null}
    * entry for each reference 0. A stereocentre's bond ordering uses 0 for the implicit hydrogen or
    * lone pair, and its position carries the configuration.
+   *
+   * @param <T> the type of the referenced objects
+   * @param value the space-separated object ids
+   * @param clazz the class of the referenced objects
+   * @param refManager the manager resolving object ids
+   * @return the referenced objects in stored order, with {@code null} for each reference 0
+   * @throws IOException if a reference is unknown
    */
   public static <T> List<T> convertStringToObjectRefListKeepingEmpty(
       String value, Class<T> clazz, RefManager refManager) throws IOException {

@@ -342,6 +342,12 @@ public class CDXProperty {
    * As {@link #getDataAsObjectRefArray(Class, RefManager)}, keeping a {@code null} entry for each
    * reference 0. A stereocentre's bond ordering uses 0 for the implicit hydrogen or lone pair, and
    * its position carries the configuration.
+   *
+   * @param <T> the type of the referenced objects
+   * @param clazz the class of the referenced objects
+   * @param refManager the manager resolving object ids
+   * @return the referenced objects in stored order, with {@code null} for each reference 0
+   * @throws IOException if the data is not a whole number of references or a reference is unknown
    */
   public <T> List<T> getDataAsObjectRefArrayKeepingEmpty(Class<T> clazz, RefManager refManager)
       throws IOException {
