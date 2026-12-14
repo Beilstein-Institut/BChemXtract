@@ -79,6 +79,15 @@ final class MirrorSymmetry {
    */
   static Set<Integer> superimposableCentres(
       IAtomContainer mol, List<? extends IStereoElement> elements) {
+    return superimposableCentres(mol, elements, MAX_AUTOMORPHISMS);
+  }
+
+  /**
+   * As {@link #superimposableCentres(IAtomContainer, List)}, examining at most {@code
+   * maxAutomorphisms} automorphisms.
+   */
+  static Set<Integer> superimposableCentres(
+      IAtomContainer mol, List<? extends IStereoElement> elements, int maxAutomorphisms) {
     Set<Integer> redundant = new HashSet<>();
     if (elements.isEmpty()
         || !elements.stream().allMatch(ITetrahedralChirality.class::isInstance)) {
@@ -119,8 +128,8 @@ final class MirrorSymmetry {
       int seen = 0;
       for (int[] map :
           VentoFoggia.findIdentical(copy, sameClass, BondMatcher.forOrder()).matchAll(copy)) {
-        if (++seen > MAX_AUTOMORPHISMS) {
-          LOGGER.debug("Mirror test stopped after {} automorphisms", MAX_AUTOMORPHISMS);
+        if (++seen > maxAutomorphisms) {
+          LOGGER.debug("Mirror test stopped after {} automorphisms", maxAutomorphisms);
           break;
         }
         for (Integer focus : candidates) {

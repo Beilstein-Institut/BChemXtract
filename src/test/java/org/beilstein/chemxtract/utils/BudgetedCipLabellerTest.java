@@ -63,9 +63,10 @@ class BudgetedCipLabellerTest {
   @ValueSource(
       strings = {
         "C[C@H](N)C(=O)O", // R/S
-        "C[C@@H]1CC[C@H](C)CC1", // no descriptor (para ring stereo)
+        "C[C@@H]1CC[C@H](C)CC1", // para ring centres, s/s
         "O[C@H]1[C@H](O)[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O", // inositol, r/s
-        "C[C@H](O)[C@@H](O)[C@H](C)O", // pseudo-asymmetric centre
+        "C[C@H](O)[C@@H](O)[C@H](C)O", // chiral pentane-2,3,4-triol: middle centre has no label
+        "C[C@@H](O)[C@H](O)[C@H](C)O", // meso: pseudo-asymmetric middle centre (r)
         "C/C=C/[C@H](Cl)/C=C\\C", // pseudo-asymmetric, E/Z partners
         "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O" // glucose
       })
