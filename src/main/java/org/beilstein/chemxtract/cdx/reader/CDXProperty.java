@@ -338,6 +338,24 @@ public class CDXProperty {
     return readObjectByRef(clazz, 0, refManager);
   }
 
+  /**
+   * As {@link #getDataAsObjectRefArray(Class, RefManager)}, keeping a {@code null} entry for each
+   * reference 0. A stereocentre's bond ordering uses 0 for the implicit hydrogen or lone pair, and
+   * its position carries the configuration.
+   */
+  public <T> List<T> getDataAsObjectRefArrayKeepingEmpty(Class<T> clazz, RefManager refManager)
+      throws IOException {
+    if (length % 4 != 0) {
+      throw new IOException(
+          "Cannot calculate array length for size of " + length + " at " + getPositionAsString());
+    }
+    List<T> array = new ArrayList<>(length / 4);
+    for (int i = 0; i < length; i += 4) {
+      array.add(readObjectByRef(clazz, i, refManager));
+    }
+    return array;
+  }
+
   public <T> List<T> getDataAsObjectRefArray(Class<T> clazz, RefManager refManager)
       throws IOException {
     if (length % 4 != 0) {

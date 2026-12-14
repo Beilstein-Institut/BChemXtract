@@ -36,9 +36,9 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Two C100H54 structures, each joining two polycyclic cages (37 rings). In the para isomer the cage
- * centres carry only ChemDraw R/S labels, so {@code StereoHandler} ranks their ligands by CIP
- * priority. CDK's legacy {@code CIPTool} walked every path through the cages and never returned;
- * the centres labeller gives up after a node budget, leaving those centres unassigned.
+ * centres carry only ChemDraw's stored configuration. CDK's legacy {@code CIPTool} walked every
+ * path through the cages and never returned, and the centres labeller gives up after its budget;
+ * the configuration now comes from the bond ordering ChemDraw stores, with no CIP ranking.
  */
 class CipLabelCageTest {
 
@@ -55,8 +55,8 @@ class CipLabelCageTest {
   void cageWithLabelOnlyCentresExtracts() throws Exception {
     assertThat(xtract("m20970122-5.cdx"))
         .extracting(BCXSubstance::getInchiKey)
-        .as("para isomer without stereo, meta isomer with its wedged centres")
-        .containsExactlyInAnyOrder("VFVOCIPZIXHOIP-UHFFFAOYSA-N", "XPMUPRKPPAUJEY-YLMDTDHTSA-N");
+        .as("para isomer with its stored configuration, meta isomer with its wedged centres")
+        .containsExactlyInAnyOrder("VFVOCIPZIXHOIP-YLMDTDHTSA-N", "XPMUPRKPPAUJEY-YLMDTDHTSA-N");
   }
 
   /** Fullerene-silsesquioxane hybrids with azide, triazole and copper-triazole linkers. */
@@ -75,16 +75,16 @@ class CipLabelCageTest {
   }
 
   /**
-   * A methylated nanographene whose two sp3 CH centres carry only ChemDraw R/S labels (one bond at
-   * each is drawn dashed, which is not a stereo bond); both are too costly to rank and stay
-   * unassigned.
+   * A methylated nanographene whose two sp3 CH centres carry only ChemDraw's stored configuration
+   * (one bond at each is drawn dashed, which is not a stereo bond). Both are too costly to rank by
+   * CIP; the stored bond ordering gives their configuration.
    */
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void nanographeneWithLabelOnlyCentresExtracts() throws Exception {
     assertThat(xtract("m36659499-1.cdx"))
         .extracting(BCXSubstance::getInchiKey)
-        .as("the C196H110 nanographene without stereo, and azulene")
-        .containsExactlyInAnyOrder("OHRLOFYDQUTGNF-UHFFFAOYSA-N", "CUFNKYGDVFVPHO-UHFFFAOYSA-N");
+        .as("the C196H110 nanographene with its two stored centres, and azulene")
+        .containsExactlyInAnyOrder("OHRLOFYDQUTGNF-ALLSBMMSSA-N", "CUFNKYGDVFVPHO-UHFFFAOYSA-N");
   }
 }

@@ -690,7 +690,8 @@ public class CDXReader {
           node.setAtomGeometry(CDXUtils.readAtomGeometryProperty(property));
           break;
         case CDXConstants.CDXProp_Atom_BondOrdering:
-          node.setBondOrdering(property.getDataAsObjectRefArray(CDBond.class, refManager));
+          node.setBondOrdering(
+              property.getDataAsObjectRefArrayKeepingEmpty(CDBond.class, refManager));
           break;
         case CDXConstants.CDXProp_Node_Attachments:
           node.setAttachedAtoms(

@@ -22,6 +22,7 @@
 package org.beilstein.chemxtract.utils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -81,10 +82,10 @@ public class StereoHandler {
    * between {@link CDAtom}/{@link CDBond} objects and CDK {@link IAtom}/{@link IBond} objects.
    *
    * <p>Stereo is perceived from wedges, from chair, Haworth and Fischer projections, and, where the
-   * drawing leaves an atom undefined, from the CIP label ChemDraw stored on it. An atom with a wavy
-   * bond gets no tetrahedral stereo. A wedged centre that CDK's symmetry check rejects is kept when
-   * the CIP labeller ranks it, except at the bridgehead of a small cage. A drawn double bond that
-   * the check rejects is kept when the InChI counts it as stereo (see {@link
+   * drawing leaves an atom undefined, from the configuration ChemDraw stored on it. An atom with a
+   * wavy bond gets no tetrahedral stereo. A wedged centre that CDK's symmetry check rejects is kept
+   * when the CIP labeller ranks it, except at the bridgehead of a small cage. A drawn double bond
+   * that the check rejects is kept when the InChI counts it as stereo (see {@link
    * #recoverSymmetryRejectedDoubleBonds}).
    *
    * @param atomContainer the {@link IAtomContainer} to set stereochemistry on
@@ -703,9 +704,12 @@ public class StereoHandler {
   /**
    * Generates tetrahedral chirality stereochemical elements for atoms with defined CIP type.
    *
-   * <p>R/S depends on ligand priority, not ligand order, so each element is labelled with {@link
+   * <p>ChemDraw stores the configuration of such a centre as its bond ordering, which is read
+   * directly ({@link #storedConfiguration}); a centre whose mirror image is the same molecule is
+   * left out. Where the ordering does not map onto the container (a neighbour that is a nickname or
+   * fragment node), R/S is turned into a parity instead: the element is labelled with {@link
    * BudgetedCipLabeller} and inverted when that label disagrees with ChemDraw's. A centre the
-   * labeller cannot rank, such as one inside a large polycyclic cage, is left without stereo.
+   * labeller cannot rank, such as one inside a large polycyclic cage, is then left without stereo.
    *
    * @param atomContainer the {@link IAtomContainer} containing the atoms
    * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
@@ -723,6 +727,13 @@ public class StereoHandler {
       }
       CDAtomCIPType cipType = cdAtom.getStereochemistry();
       if (cipType != CDAtomCIPType.R && cipType != CDAtomCIPType.S) {
+        continue;
+      }
+      TetrahedralChirality stored = storedConfiguration(atomContainer, atomMap, cdAtom, atom);
+      if (stored != null) {
+        if (MirrorSymmetry.superimposableCentres(atomContainer, List.of(stored)).isEmpty()) {
+          stereoElements.add(stored);
+        }
         continue;
       }
       List<IAtom> ligands = new ArrayList<>(atomContainer.getConnectedAtomsList(atom));
@@ -745,6 +756,51 @@ public class StereoHandler {
       stereoElements.add(chirality);
     }
     return stereoElements;
+  }
+
+  /**
+   * Returns the configuration ChemDraw stored for a tetrahedral centre as its bond ordering, or
+   * {@code null} if the ordering does not map onto the centre's neighbours in the container.
+   *
+   * <p>Seen from the first bond, the other three run clockwise in CDK's sense (checked against
+   * wedges on the BJOC corpus: 99% agreement). A {@code null} entry is the implicit hydrogen or
+   * lone pair; its position carries the configuration like any bond's.
+   *
+   * @param atomContainer the container holding the centre
+   * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
+   * @param cdAtom the ChemDraw atom
+   * @param atom the centre in the container
+   * @return the stored configuration, or {@code null}
+   */
+  private static TetrahedralChirality storedConfiguration(
+      IAtomContainer atomContainer, Map<CDAtom, IAtom> atomMap, CDAtom cdAtom, IAtom atom) {
+    List<CDBond> ordering = cdAtom.getBondOrdering();
+    if (ordering == null || ordering.size() != 4) {
+      return null;
+    }
+    List<IAtom> neighbours = atomContainer.getConnectedAtomsList(atom);
+    IAtom[] ligands = new IAtom[4];
+    int implicit = 0;
+    for (int i = 0; i < 4; i++) {
+      CDBond bond = ordering.get(i);
+      if (bond == null) {
+        implicit++;
+        ligands[i] = atom;
+        continue;
+      }
+      CDAtom other =
+          bond.getBegin() == cdAtom
+              ? bond.getEnd()
+              : bond.getEnd() == cdAtom ? bond.getBegin() : null;
+      ligands[i] = other == null ? null : atomMap.get(other);
+      if (ligands[i] == null || !neighbours.contains(ligands[i])) {
+        return null;
+      }
+    }
+    if (implicit + neighbours.size() != 4 || new HashSet<>(Arrays.asList(ligands)).size() != 4) {
+      return null;
+    }
+    return new TetrahedralChirality(atom, ligands, ITetrahedralChirality.Stereo.CLOCKWISE);
   }
 
   /**

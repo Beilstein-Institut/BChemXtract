@@ -29,6 +29,8 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import org.beilstein.chemxtract.cdx.CDAtom;
 import org.beilstein.chemxtract.cdx.CDBond;
 import org.beilstein.chemxtract.cdx.CDBracket;
 import org.beilstein.chemxtract.cdx.CDChemicalProperty;
@@ -122,5 +124,32 @@ public class CDXReaderTest {
       }
       return order;
     }
+  }
+
+  /**
+   * ChemDraw stores a stereocentre's bond ordering with object 0 in the place of the implicit
+   * hydrogen or lone pair; that place carries the configuration, so the reader keeps it as null.
+   */
+  @Test
+  public void bondOrderingKeepsTheImplicitPosition() throws Exception {
+    InputStream in = CDXReaderTest.class.getResourceAsStream("/cdx/reader/test_fixture.cdx");
+    assertNotNull(in);
+    CDDocument document = CDXReader.readDocument(in);
+    assertNotNull(document);
+
+    Map<String, Integer> patterns = new TreeMap<>();
+    for (CDFragment fragment : CDDocumentUtils.getListOfFragments(document)) {
+      for (CDAtom atom : fragment.getAtoms()) {
+        List<CDBond> ordering = atom.getBondOrdering();
+        if (ordering != null) {
+          StringBuilder pattern = new StringBuilder();
+          ordering.forEach(bond -> pattern.append(bond == null ? '0' : 'B'));
+          patterns.merge(pattern.toString(), 1, Integer::sum);
+        }
+      }
+    }
+    assertThat(patterns)
+        .as("bond orderings by shape; 0 marks the implicit hydrogen or lone pair")
+        .containsExactlyInAnyOrderEntriesOf(Map.of("BB0B", 17, "BBB0", 14, "BBBB", 7));
   }
 }

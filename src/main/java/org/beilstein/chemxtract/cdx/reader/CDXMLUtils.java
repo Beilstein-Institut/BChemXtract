@@ -878,6 +878,20 @@ public class CDXMLUtils {
     return sb.toString();
   }
 
+  /**
+   * As {@link #convertStringToObjectRefList(String, Class, RefManager)}, keeping a {@code null}
+   * entry for each reference 0. A stereocentre's bond ordering uses 0 for the implicit hydrogen or
+   * lone pair, and its position carries the configuration.
+   */
+  public static <T> List<T> convertStringToObjectRefListKeepingEmpty(
+      String value, Class<T> clazz, RefManager refManager) throws IOException {
+    List<T> array = new ArrayList<>();
+    for (Integer ref : convertStringToIntList(value)) {
+      array.add(refManager.getObjectRef(ref, clazz, CDXMLReader.RIGID));
+    }
+    return array;
+  }
+
   public static <T> List<T> convertStringToObjectRefList(
       String value, Class<T> clazz, RefManager refManager) throws IOException {
     List<Integer> intList = convertStringToIntList(value);
