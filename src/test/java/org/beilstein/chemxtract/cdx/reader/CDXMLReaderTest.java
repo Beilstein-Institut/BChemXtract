@@ -31,6 +31,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import org.beilstein.chemxtract.cdx.CDAtom;
+import org.beilstein.chemxtract.cdx.CDBond;
 import org.beilstein.chemxtract.cdx.CDBracket;
 import org.beilstein.chemxtract.cdx.CDChemicalProperty;
 import org.beilstein.chemxtract.cdx.CDDocument;
@@ -100,5 +103,81 @@ public class CDXMLReaderTest {
     List<CDChemicalProperty> properties = document.getPages().get(0).getChemicalProperties();
     assertThat(properties).hasSize(1);
     return properties.get(0);
+  }
+
+  /**
+   * ChemDraw stores a stereocentre's bond ordering with object 0 in the place of the implicit
+   * hydrogen or lone pair; that place carries the configuration, so the reader keeps it as null.
+   */
+  @Test
+  public void bondOrderingKeepsTheImplicitPosition() throws Exception {
+    InputStream in = CDXMLReaderTest.class.getResourceAsStream("/cdx/reader/test_fixture.cdxml");
+    assertNotNull(in);
+    CDDocument document = CDXMLReader.readDocument(in);
+    assertNotNull(document);
+
+    Map<String, Integer> patterns = new TreeMap<>();
+    for (CDFragment fragment : CDDocumentUtils.getListOfFragments(document)) {
+      for (CDAtom atom : fragment.getAtoms()) {
+        List<CDBond> ordering = atom.getBondOrdering();
+        if (ordering != null) {
+          StringBuilder pattern = new StringBuilder();
+          ordering.forEach(bond -> pattern.append(bond == null ? '0' : 'B'));
+          patterns.merge(pattern.toString(), 1, Integer::sum);
+        }
+      }
+    }
+    assertThat(patterns)
+        .as("bond orderings by shape; 0 marks the implicit hydrogen or lone pair")
+        .containsExactlyInAnyOrderEntriesOf(Map.of("BB0B", 17, "BBB0", 14, "BBBB", 7));
+  }
+
+  private static String centreWithOrdering(String ordering) {
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><CDXML><page id=\"1\"><fragment id=\"2\">"
+        + "<n id=\"10\" p=\"100 100\" Geometry=\"Tetrahedral\" AS=\"R\" BondOrdering=\""
+        + ordering
+        + "\"/>"
+        + "<n id=\"11\" p=\"120 100\"/><n id=\"12\" p=\"90 115\"/>"
+        + "<n id=\"13\" p=\"90 85\" Element=\"8\"/>"
+        + "<b id=\"21\" B=\"10\" E=\"11\"/><b id=\"22\" B=\"10\" E=\"12\"/>"
+        + "<b id=\"23\" B=\"10\" E=\"13\"/>"
+        + "</fragment></page></CDXML>";
+  }
+
+  private static CDAtom centre(CDDocument document) {
+    return CDDocumentUtils.getListOfFragments(document).get(0).getAtoms().get(0);
+  }
+
+  @Test
+  public void bondOrderingKeepsItsImplicitPlaceAcrossARoundTrip() throws Exception {
+    CDDocument document =
+        CDXMLReader.readDocument(
+            new ByteArrayInputStream(
+                centreWithOrdering("21 22 0 23").getBytes(StandardCharsets.UTF_8)));
+    assertNotNull(document);
+    assertThat(centre(document).getBondOrdering()).hasSize(4).element(2).isNull();
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    CDXMLWriter.writeDocument(document, out);
+    CDDocument reread = CDXMLReader.readDocument(new ByteArrayInputStream(out.toByteArray()));
+    List<CDBond> ordering = centre(reread).getBondOrdering();
+    assertThat(ordering).as("the 0 survives a CDXML round trip in its place").hasSize(4);
+    assertThat(ordering.get(2)).isNull();
+    assertThat(ordering.get(3).getEnd().getElementNumber())
+        .as("the bond after the implicit place still leads to the oxygen")
+        .isEqualTo(8);
+  }
+
+  @Test
+  public void bondOrderingWithAnUnknownReferenceIsDropped() throws Exception {
+    // Read as null, the unknown bond would pass for the implicit hydrogen and give a configuration.
+    CDDocument document =
+        CDXMLReader.readDocument(
+            new ByteArrayInputStream(
+                centreWithOrdering("21 22 99 23").getBytes(StandardCharsets.UTF_8)));
+    assertNotNull(document);
+    assertThat(centre(document).getBondOrdering())
+        .as("no ordering instead of a false one")
+        .isNull();
   }
 }

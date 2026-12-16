@@ -595,7 +595,7 @@ public class CDXMLReader {
         node.setAtomGeometry(CDXMLUtils.convertStringToAtomGeometry(root.getAttribute(name)));
       } else if (name.equals(CDXMLConstants.CDXMLProp_Atom_BondOrdering)) {
         node.setBondOrdering(
-            CDXMLUtils.convertStringToObjectRefList(
+            CDXMLUtils.convertStringToObjectRefListKeepingEmpty(
                 root.getAttribute(name), CDBond.class, refManager));
       } else if (name.equals(CDXMLConstants.CDXMLProp_Node_Attachments)) {
         node.setAttachedAtoms(

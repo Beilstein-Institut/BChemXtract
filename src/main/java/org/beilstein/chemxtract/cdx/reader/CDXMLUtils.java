@@ -878,6 +878,34 @@ public class CDXMLUtils {
     return sb.toString();
   }
 
+  /**
+   * As {@link #convertStringToObjectRefList(String, Class, RefManager)}, keeping a {@code null}
+   * entry for each reference 0. A stereocentre's bond ordering uses 0 for the implicit hydrogen or
+   * lone pair, and its position carries the configuration.
+   *
+   * @param <T> the type of the referenced objects
+   * @param value the space-separated object ids
+   * @param clazz the class of the referenced objects
+   * @param refManager the manager resolving object ids
+   * @return the referenced objects in stored order, with {@code null} for each reference 0, or
+   *     {@code null} if any other reference does not resolve: a gap would read as an implicit
+   *     hydrogen
+   * @throws IOException if a reference cannot be looked up
+   */
+  public static <T> List<T> convertStringToObjectRefListKeepingEmpty(
+      String value, Class<T> clazz, RefManager refManager) throws IOException {
+    List<T> array = new ArrayList<>();
+    for (Integer ref : convertStringToIntList(value)) {
+      T object = refManager.getObjectRef(ref, clazz, CDXMLReader.RIGID);
+      if (object == null && ref != 0) {
+        LOGGER.warn("Dropping reference list \"{}\" with an unresolved entry", value);
+        return null;
+      }
+      array.add(object);
+    }
+    return array;
+  }
+
   public static <T> List<T> convertStringToObjectRefList(
       String value, Class<T> clazz, RefManager refManager) throws IOException {
     List<Integer> intList = convertStringToIntList(value);

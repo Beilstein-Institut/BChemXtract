@@ -341,6 +341,13 @@ public class CDAtom extends CDObject {
     this.atomGeometry = atomGeometry;
   }
 
+  /**
+   * The bonds of this atom in the order ChemDraw stores them. For a {@link
+   * CDAtomGeometry#Tetrahedral} centre the order defines the configuration, and a {@code null}
+   * entry stands for the implicit hydrogen or lone pair.
+   *
+   * @return the bond ordering, or {@code null} if none was stored
+   */
   public List<CDBond> getBondOrdering() {
     return bondOrdering == null ? null : Collections.unmodifiableList(bondOrdering);
   }

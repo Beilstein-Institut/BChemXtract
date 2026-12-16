@@ -338,6 +338,38 @@ public class CDXProperty {
     return readObjectByRef(clazz, 0, refManager);
   }
 
+  /**
+   * As {@link #getDataAsObjectRefArray(Class, RefManager)}, keeping a {@code null} entry for each
+   * reference 0. A stereocentre's bond ordering uses 0 for the implicit hydrogen or lone pair, and
+   * its position carries the configuration.
+   *
+   * @param <T> the type of the referenced objects
+   * @param clazz the class of the referenced objects
+   * @param refManager the manager resolving object ids
+   * @return the referenced objects in stored order, with {@code null} for each reference 0, or
+   *     {@code null} if any other reference does not resolve: a gap would read as an implicit
+   *     hydrogen
+   * @throws IOException if the data is not a whole number of references
+   */
+  public <T> List<T> getDataAsObjectRefArrayKeepingEmpty(Class<T> clazz, RefManager refManager)
+      throws IOException {
+    if (length % 4 != 0) {
+      throw new IOException(
+          "Cannot calculate array length for size of " + length + " at " + getPositionAsString());
+    }
+    List<T> array = new ArrayList<>(length / 4);
+    for (int i = 0; i < length; i += 4) {
+      T object = readObjectByRef(clazz, i, refManager);
+      if (object == null && CDXUtils.readInt32(data, i) != 0) {
+        LOGGER.warn(
+            "Dropping a reference list with an unresolved entry at {}", getPositionAsString());
+        return null;
+      }
+      array.add(object);
+    }
+    return array;
+  }
+
   public <T> List<T> getDataAsObjectRefArray(Class<T> clazz, RefManager refManager)
       throws IOException {
     if (length % 4 != 0) {

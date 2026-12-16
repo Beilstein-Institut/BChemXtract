@@ -29,6 +29,7 @@ import com.simolecule.centres.Digraph;
 import com.simolecule.centres.Edge;
 import com.simolecule.centres.Node;
 import com.simolecule.centres.config.Configuration;
+import com.simolecule.centres.config.Tetrahedral;
 import com.simolecule.centres.rules.Priority;
 import com.simolecule.centres.rules.Rule1a;
 import com.simolecule.centres.rules.Rule1b;
@@ -48,6 +49,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.openscience.cdk.CDKConstants;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
@@ -131,17 +133,29 @@ final class BudgetedCipLabeller {
    * @param budget ranking steps one stereo element may take
    */
   static void label(IAtomContainer mol, long budget) {
+    label(mol, budget, Set.of());
+  }
+
+  /**
+   * As {@link #label(IAtomContainer, long)}, leaving the tetrahedral centres at {@code skip}
+   * unlabelled. They stay in the structure, so other centres are still ranked against them.
+   *
+   * @param mol the structure with its stereo elements
+   * @param budget ranking steps one stereo element may take
+   * @param skip atom indices of tetrahedral centres known to have no descriptor
+   */
+  static void label(IAtomContainer mol, long budget, Set<Integer> skip) {
     List<Sgroup> sgroups = mol.getProperty(CDKConstants.CTAB_SGROUPS);
     if (sgroups != null
         && sgroups.stream().anyMatch(s -> s.getType() == SgroupType.CtabStructureRepeatUnit)) {
       CdkLabeller.label(mol);
       return;
     }
-    label(new CdkMol(mol), createConfigs(mol), budget);
+    label(new CdkMol(mol), createConfigs(mol), budget, skip);
   }
 
   private static <A, B> void label(
-      BaseMol<A, B> mol, List<Configuration<A, B>> configs, long budget) {
+      BaseMol<A, B> mol, List<Configuration<A, B>> configs, long budget, Set<Integer> skip) {
     Budget spent = new Budget(budget);
     Rules<A, B> begRules = rules(spent, new Rule1a<>(mol), new Rule1b<>(mol), new Rule2<>(mol));
     Rules<A, B> allRules =
@@ -157,6 +171,9 @@ final class BudgetedCipLabeller {
             new Rule5New<>(mol),
             new Rule6<>(mol));
     for (Configuration<A, B> conf : configs) {
+      if (conf instanceof Tetrahedral && skip.contains(mol.getAtomIdx(conf.getFocus()))) {
+        continue;
+      }
       conf.setDigraph(new Digraph<>(mol));
       spent.reset();
       try {

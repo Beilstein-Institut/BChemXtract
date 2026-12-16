@@ -22,6 +22,7 @@
 package org.beilstein.chemxtract.utils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -81,10 +82,10 @@ public class StereoHandler {
    * between {@link CDAtom}/{@link CDBond} objects and CDK {@link IAtom}/{@link IBond} objects.
    *
    * <p>Stereo is perceived from wedges, from chair, Haworth and Fischer projections, and, where the
-   * drawing leaves an atom undefined, from the CIP label ChemDraw stored on it. An atom with a wavy
-   * bond gets no tetrahedral stereo. A wedged centre that CDK's symmetry check rejects is kept when
-   * the CIP labeller ranks it, except at the bridgehead of a small cage. A drawn double bond that
-   * the check rejects is kept when the InChI counts it as stereo (see {@link
+   * drawing leaves an atom undefined, from the configuration ChemDraw stored on it. An atom with a
+   * wavy bond gets no tetrahedral stereo. A wedged centre that CDK's symmetry check rejects is kept
+   * when the CIP labeller ranks it, except at the bridgehead of a small cage. A drawn double bond
+   * that the check rejects is kept when the InChI counts it as stereo (see {@link
    * #recoverSymmetryRejectedDoubleBonds}).
    *
    * @param atomContainer the {@link IAtomContainer} to set stereochemistry on
@@ -703,9 +704,18 @@ public class StereoHandler {
   /**
    * Generates tetrahedral chirality stereochemical elements for atoms with defined CIP type.
    *
-   * <p>R/S depends on ligand priority, not ligand order, so each element is labelled with {@link
-   * BudgetedCipLabeller} and inverted when that label disagrees with ChemDraw's. A centre the
-   * labeller cannot rank, such as one inside a large polycyclic cage, is left without stereo.
+   * <p>ChemDraw stores the configuration of such a centre as its bond ordering, which is read
+   * directly ({@link #storedConfiguration}). A stored centre that is its own mirror image when
+   * taken alone, ignoring the other centres (two constitutionally equal arms), is left out, as the
+   * CIP route below leaves it out too. Some of these are real centres that only the other centres
+   * make stereogenic (cis-decalin, inositol). Taking them was tried on the corpus: most are
+   * bridgeheads of small cages and adamantanes, whose configuration the rings already fix, and of
+   * the ring fusions that could be classified about a third came out impossible (trans-fused three-
+   * and four-membered rings). Leaving them out keeps the behaviour of the CIP route. Where the
+   * ordering does not map onto the container (a neighbour that is a nickname or fragment node), R/S
+   * is turned into a parity instead: the element is labelled with {@link BudgetedCipLabeller} and
+   * inverted when that label disagrees with ChemDraw's. A centre the labeller cannot rank, such as
+   * one inside a large polycyclic cage, is then left without stereo.
    *
    * @param atomContainer the {@link IAtomContainer} containing the atoms
    * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
@@ -723,6 +733,13 @@ public class StereoHandler {
       }
       CDAtomCIPType cipType = cdAtom.getStereochemistry();
       if (cipType != CDAtomCIPType.R && cipType != CDAtomCIPType.S) {
+        continue;
+      }
+      TetrahedralChirality stored = storedConfiguration(atomContainer, atomMap, cdAtom, atom);
+      if (stored != null) {
+        if (MirrorSymmetry.superimposableCentres(atomContainer, List.of(stored)).isEmpty()) {
+          stereoElements.add(stored);
+        }
         continue;
       }
       List<IAtom> ligands = new ArrayList<>(atomContainer.getConnectedAtomsList(atom));
@@ -748,6 +765,55 @@ public class StereoHandler {
   }
 
   /**
+   * Returns the configuration ChemDraw stored for a tetrahedral centre as its bond ordering, or
+   * {@code null} if the ordering does not map onto the centre's neighbours in the container.
+   *
+   * <p>Seen from the first bond, the other three run clockwise in CDK's sense. This was checked
+   * against wedge-perceived stereo on centres that also carry a wedge (BJOC sample: 97% to 99.5%
+   * agreement depending on where the implicit ligand sits); on unwedged centres it is ChemDraw's
+   * configuration, with nothing in the drawing to confirm it. A {@code null} entry is the implicit
+   * hydrogen or lone pair; its position carries the configuration like any bond's. Unlike the
+   * ChemDraw label, the ordering stays valid when a substituent is later attached elsewhere in the
+   * fragment (position variation), as it does not depend on CIP priorities.
+   *
+   * @param atomContainer the container holding the centre
+   * @param atomMap mapping of {@link CDAtom} to {@link IAtom}
+   * @param cdAtom the ChemDraw atom
+   * @param atom the centre in the container
+   * @return the stored configuration, or {@code null}
+   */
+  static TetrahedralChirality storedConfiguration(
+      IAtomContainer atomContainer, Map<CDAtom, IAtom> atomMap, CDAtom cdAtom, IAtom atom) {
+    List<CDBond> ordering = cdAtom.getBondOrdering();
+    if (ordering == null || ordering.size() != 4) {
+      return null;
+    }
+    List<IAtom> neighbours = atomContainer.getConnectedAtomsList(atom);
+    IAtom[] ligands = new IAtom[4];
+    int implicit = 0;
+    for (int i = 0; i < 4; i++) {
+      CDBond bond = ordering.get(i);
+      if (bond == null) {
+        implicit++;
+        ligands[i] = atom;
+        continue;
+      }
+      CDAtom other =
+          bond.getBegin() == cdAtom
+              ? bond.getEnd()
+              : bond.getEnd() == cdAtom ? bond.getBegin() : null;
+      ligands[i] = other == null ? null : atomMap.get(other);
+      if (ligands[i] == null || !neighbours.contains(ligands[i])) {
+        return null;
+      }
+    }
+    if (implicit + neighbours.size() != 4 || new HashSet<>(Arrays.asList(ligands)).size() != 4) {
+      return null;
+    }
+    return new TetrahedralChirality(atom, ligands, ITetrahedralChirality.Stereo.CLOCKWISE);
+  }
+
+  /**
    * Returns the CIP descriptor of a single tetrahedral centre, ranked as if it were the only stereo
    * element in the container, so its label does not depend on the other centres' guesses.
    *
@@ -769,6 +835,10 @@ public class StereoHandler {
    * together as the only stereo elements in the container; r and s need their partner centres
    * present. The container's own stereo elements and CIP properties are restored afterwards.
    *
+   * <p>Centres whose mirror image is the same molecule ({@link MirrorSymmetry}) cannot have a
+   * descriptor and are not ranked: proving that tie by the sequence rules can take minutes on
+   * symmetric macrocycles.
+   *
    * @param atomContainer the {@link IAtomContainer} holding the centres
    * @param elements the stereo elements to rank
    * @return the descriptor of each labelled atom
@@ -779,7 +849,10 @@ public class StereoHandler {
     atomContainer.stereoElements().forEach(saved::add);
     atomContainer.setStereoElements(new ArrayList<>(elements));
     try {
-      BudgetedCipLabeller.label(atomContainer);
+      BudgetedCipLabeller.label(
+          atomContainer,
+          BudgetedCipLabeller.BUDGET,
+          MirrorSymmetry.superimposableCentres(atomContainer, elements));
       Map<IAtom, String> labels = new HashMap<>();
       for (IAtom atom : atomContainer.atoms()) {
         Object descriptor = atom.getProperty(CDKConstants.CIP_DESCRIPTOR);
